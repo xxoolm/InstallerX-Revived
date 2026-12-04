@@ -1,127 +1,122 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2025-2026 InstallerX Revived contributors
 package com.rosan.installer.ui.activity
 
 import android.content.Intent
-import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.colorResource
-import androidx.lifecycle.lifecycleScope
 import com.rosan.installer.R
-import com.rosan.installer.data.installer.model.entity.ProgressEntity
-import com.rosan.installer.data.installer.repo.InstallerRepo
-import com.rosan.installer.data.settings.model.datastore.AppDataStore
-import com.rosan.installer.ui.activity.themestate.ThemeUiState
-import com.rosan.installer.ui.activity.themestate.createThemeUiStateFlow
-import com.rosan.installer.ui.page.main.installer.InstallerPage
-import com.rosan.installer.ui.page.miuix.installer.MiuixInstallerPage
-import com.rosan.installer.ui.theme.InstallerMaterialExpressiveTheme
-import com.rosan.installer.ui.theme.InstallerMiuixTheme
-import com.rosan.installer.ui.theme.m3color.ThemeMode
-import com.rosan.installer.ui.theme.m3color.dynamicColorScheme
-import com.rosan.installer.ui.theme.primaryLight
-import com.rosan.installer.ui.util.PermissionDenialReason
-import com.rosan.installer.ui.util.PermissionManager
+import com.rosan.installer.core.app.ActivityContracts.KEY_UNINSTALLER_ID
+import com.rosan.installer.domain.device.model.PermissionType
+import com.rosan.installer.domain.device.provider.PermissionChecker
+import com.rosan.installer.domain.session.model.ProgressEntity
+import com.rosan.installer.domain.session.repository.InstallerSessionManager
+import com.rosan.installer.domain.session.repository.InstallerSessionRepository
+import com.rosan.installer.domain.settings.provider.ThemeStateProvider
+import com.rosan.installer.framework.auth.BiometricAuthBridge
+import com.rosan.installer.ui.common.permission.PermissionRequester
 import com.rosan.installer.util.toast
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.koin.core.component.KoinComponent
-import org.koin.core.component.get
 import org.koin.core.component.inject
-import org.koin.core.parameter.parametersOf
 import timber.log.Timber
 
-class UninstallerActivity : ComponentActivity(), KoinComponent {
-    companion object {
-        private const val KEY_ID = "uninstaller_id"
-        private const val EXTRA_PACKAGE_NAME = "package_name"
+class UninstallerActivity :
+    ComponentActivity(),
+    KoinComponent {
+    private companion object {
+        const val EXTRA_PACKAGE_NAME = "package_name"
     }
 
-    private val appDataStore: AppDataStore by inject()
-
-    private var installer: InstallerRepo? = null
+    private val themeStateProvider by inject<ThemeStateProvider>()
+    private val sessionManager by inject<InstallerSessionManager>()
+    private var session: InstallerSessionRepository? = null
     private var job: Job? = null
+    private var latestProgress: ProgressEntity = ProgressEntity.Ready
 
-    private lateinit var permissionManager: PermissionManager
+    private val permissionChecker: PermissionChecker by inject()
+    private lateinit var permissionRequester: PermissionRequester
 
-    private var uiState by mutableStateOf(ThemeUiState())
+    // Flag to track if the activity is stopped due to a permission request
+    private var isRequestingPermission = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
-        // Compat Navigation Bar color for Xiaomi Devices
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
-            window.isNavigationBarContrastEnforced = false
         super.onCreate(savedInstanceState)
         Timber.d("UninstallerActivity onCreate.")
 
-        lifecycleScope.launch {
-            createThemeUiStateFlow(appDataStore).collect { newState ->
-                uiState = newState
-            }
+        permissionRequester = PermissionRequester(this, permissionChecker)
+        // Set up the callback to intercept the settings launch event
+        permissionRequester.onBeforeLaunchSettings = {
+            Timber.d("Launching settings for permission, preventing session closure in onStop.")
+            isRequestingPermission = true
         }
 
-        permissionManager = PermissionManager(this)
-        val installerId = savedInstanceState?.getString(KEY_ID)
-        installer = get { parametersOf(installerId) }
-
-        // Start the process only if it's a fresh launch, not a configuration change
         if (savedInstanceState == null) {
-            var packageName: String?
-            // First, try to get it from our custom extra (for internal calls)
-            packageName = intent.getStringExtra(EXTRA_PACKAGE_NAME)
-
-            // If not found, try to get it from the intent data (for system calls)
-            if (packageName.isNullOrBlank()) {
-                val action = intent.action
-                if (action == Intent.ACTION_UNINSTALL_PACKAGE || action == Intent.ACTION_DELETE) {
-                    intent.data?.schemeSpecificPart?.let {
-                        packageName = it
-                    }
-                }
-            }
-
-            if (packageName.isNullOrBlank()) {
-                Timber.e("UninstallerActivity started without a package name.")
-                finish()
-                return
-            }
-
-            Timber.d("Target package to uninstall: $packageName")
-            // Trigger the uninstall resolution process
-            requestPermissionsAndProceed(packageName)
+            startUninstallIntent(intent)
+            return
         }
 
+        val sessionId = savedInstanceState.getString(KEY_UNINSTALLER_ID)
+        session = sessionManager.getOrCreate(sessionId)
         startCollectors()
         showContent()
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        Timber.d("UninstallerActivity onNewIntent.")
+
+        if (shouldDeferUninstallIntent()) {
+            sessionManager.enqueueForegroundUninstall(Intent(intent).apply { removeExtra(KEY_UNINSTALLER_ID) })
+            Timber.d("UninstallerActivity deferred foreground uninstall intent.")
+            return
+        }
+
+        startUninstallIntent(intent)
+    }
+
     override fun onSaveInstanceState(outState: Bundle) {
-        val currentId = installer?.id
-        outState.putString(KEY_ID, currentId)
+        val currentId = session?.id
+        outState.putString(KEY_UNINSTALLER_ID, currentId)
         Timber.d("UninstallerActivity onSaveInstanceState: Saving id: $currentId")
         super.onSaveInstanceState(outState)
     }
 
     override fun onStop() {
         super.onStop()
+
+        if (BiometricAuthBridge.isAuthenticating) {
+            Timber.d("onStop: Ignored session closure due to active biometric authentication.")
+            return
+        }
+        // Check if the screen is currently on.
+        // If the screen is off, onStop is triggered by locking the device.
+        // We explicitly want to ignore this case.
+        val powerManager = getSystemService(POWER_SERVICE) as PowerManager
+        val isScreenOn = powerManager.isInteractive
+
+        if (!isScreenOn) {
+            // The screen is turned off (locked), do nothing.
+            Timber.d("onStop: Screen is turned off. Ignoring.")
+            return
+        }
         // Only strictly interpret as user leaving when not finishing and not changing configurations (e.g., rotation)
-        if (!isFinishing && !isChangingConfigurations) {
-            installer?.let { repo ->
+        if (!isFinishing && !isChangingConfigurations && !isRequestingPermission) {
+            session?.let { session ->
                 Timber.d("onStop: User left UninstallerActivity. Closing repository.")
-                repo.close()
+                session.close()
             }
+        } else if (isRequestingPermission) {
+            Timber.d("onStop: Ignored session closure due to active permission request.")
+            isRequestingPermission = false
         }
     }
 
@@ -134,115 +129,110 @@ class UninstallerActivity : ComponentActivity(), KoinComponent {
     }
 
     private fun requestPermissionsAndProceed(packageName: String) {
-        permissionManager.requestEssentialPermissions(
+        permissionRequester.requestEssentialPermissions(
             onGranted = {
                 Timber.d("Permissions granted. Proceeding with uninstall for $packageName")
-                installer?.resolveUninstall(this@UninstallerActivity, packageName)
+                session?.resolveUninstall(this@UninstallerActivity, packageName)
             },
             onDenied = { reason ->
                 when (reason) {
-                    PermissionDenialReason.NOTIFICATION -> {
+                    PermissionType.NOTIFICATION -> {
                         Timber.w("Notification permission was denied.")
                         this.toast(R.string.enable_notification_hint)
                     }
 
-                    PermissionDenialReason.STORAGE -> {
+                    PermissionType.STORAGE -> {
                         Timber.w("Storage permission was denied.")
                         this.toast(R.string.enable_storage_permission_hint)
                     }
                 }
+                session?.close()
                 finish()
-            }
+            },
         )
+    }
+
+    private fun startUninstallIntent(intent: Intent) {
+        this.intent = intent
+        job?.cancel()
+        val newSession = sessionManager.getOrCreate(null)
+        newSession.background(false)
+        session = newSession
+        intent.putExtra(KEY_UNINSTALLER_ID, newSession.id)
+        latestProgress = ProgressEntity.Ready
+
+        val packageName = intent.uninstallPackageName()
+        if (packageName.isNullOrBlank()) {
+            Timber.e("UninstallerActivity started without a package name.")
+            newSession.close()
+            finish()
+            return
+        }
+
+        startCollectors()
+        showContent()
+        Timber.d("Target package to uninstall: $packageName")
+        requestPermissionsAndProceed(packageName)
+    }
+
+    private fun Intent.uninstallPackageName(): String? {
+        if (action == Intent.ACTION_SHOW_APP_INFO) {
+            return getStringExtra(Intent.EXTRA_PACKAGE_NAME)
+        }
+
+        getStringExtra(EXTRA_PACKAGE_NAME)?.let { if (it.isNotBlank()) return it }
+
+        @Suppress("DEPRECATION")
+        val isUninstallAction = action == Intent.ACTION_UNINSTALL_PACKAGE || action == Intent.ACTION_DELETE
+        if (!isUninstallAction) return null
+
+        return data?.schemeSpecificPart
+    }
+
+    private fun shouldDeferUninstallIntent(): Boolean = session != null && latestProgress.isForegroundUninstallProgress()
+
+    private fun launchNextPendingUninstall(): Boolean {
+        val nextIntent = sessionManager.takeNextForegroundUninstall() ?: return false
+        Timber.d("Launching deferred foreground uninstall intent.")
+        startUninstallIntent(nextIntent)
+        return true
     }
 
     private fun startCollectors() {
         job?.cancel()
         val scope = CoroutineScope(Dispatchers.Main.immediate)
         job = scope.launch {
-            installer?.progress?.collect { progress ->
-                Timber.d("[id=${installer?.id}] Activity collected progress: ${progress::class.simpleName}")
+            session?.progress?.collect { progress ->
+                Timber.d("[id=${session?.id}] Activity collected progress: ${progress::class.simpleName}")
+                latestProgress = progress
                 // Finish the activity on final states
                 if (progress is ProgressEntity.Finish) {
-                    if (!this@UninstallerActivity.isFinishing) this@UninstallerActivity.finish()
+                    if (!launchNextPendingUninstall() && !this@UninstallerActivity.isFinishing) {
+                        this@UninstallerActivity.finish()
+                    }
                 }
             }
         }
     }
 
+    private fun ProgressEntity.isForegroundUninstallProgress(): Boolean = this is ProgressEntity.UninstallResolving ||
+        this is ProgressEntity.UninstallReady ||
+        this is ProgressEntity.Uninstalling ||
+        this is ProgressEntity.UninstallSuccess ||
+        this is ProgressEntity.UninstallFailed ||
+        this is ProgressEntity.UninstallResolveFailed
+
     private fun showContent() {
         setContent {
-            if (!uiState.isLoaded) return@setContent
-
-            val currentInstaller = installer
-            if (currentInstaller == null) {
-                // If repo is null, we can't proceed.
+            val currentSession = session
+            if (currentSession == null) {
                 LaunchedEffect(Unit) {
                     finish()
                 }
                 return@setContent
             }
 
-            val useDarkTheme = when (uiState.themeMode) {
-                ThemeMode.LIGHT -> false
-                ThemeMode.DARK -> true
-                ThemeMode.SYSTEM -> isSystemInDarkTheme()
-            }
-
-            val colorRes =
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) colorResource(id = android.R.color.system_accent1_500) else primaryLight
-            val globalColorScheme = remember(uiState, useDarkTheme) {
-                // 1. If A12+ and Dynamic -> Use System Resource
-                // 2. Otherwise -> Use uiState.seedColor (which is now either Manual Color OR Wallpaper Color for A11)
-                val keyColor =
-                    if (uiState.useDynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) colorRes else uiState.seedColor
-
-                dynamicColorScheme(
-                    keyColor = keyColor,
-                    isDark = useDarkTheme,
-                    style = uiState.paletteStyle
-                )
-            }
-
-            val activeColorSchemeState = remember { mutableStateOf(globalColorScheme) }
-
-            LaunchedEffect(globalColorScheme) {
-                activeColorSchemeState.value = globalColorScheme
-            }
-
-            if (uiState.useMiuix) {
-                InstallerMiuixTheme(
-                    darkTheme = useDarkTheme,
-                    themeMode = uiState.themeMode,
-                    useMiuixMonet = uiState.useMiuixMonet,
-                    seedColor = activeColorSchemeState.value.primary
-                ) {
-                    Box(modifier = Modifier.fillMaxSize()) {
-                        MiuixInstallerPage(
-                            installer = currentInstaller,
-                            activeColorSchemeState = activeColorSchemeState,
-                            globalColorScheme = globalColorScheme,
-                            isDarkMode = useDarkTheme,
-                            basePaletteStyle = uiState.paletteStyle
-                        )
-                    }
-                }
-            } else {
-                InstallerMaterialExpressiveTheme(
-                    darkTheme = useDarkTheme,
-                    colorScheme = activeColorSchemeState.value,
-                ) {
-                    Box(modifier = Modifier.fillMaxSize()) {
-                        InstallerPage(
-                            installer = currentInstaller,
-                            activeColorSchemeState = activeColorSchemeState,
-                            globalColorScheme = globalColorScheme,
-                            isDarkMode = useDarkTheme,
-                            basePaletteStyle = uiState.paletteStyle
-                        )
-                    }
-                }
-            }
+            InstallerActivityContent(session = currentSession, themeStateProvider = themeStateProvider)
         }
     }
 }

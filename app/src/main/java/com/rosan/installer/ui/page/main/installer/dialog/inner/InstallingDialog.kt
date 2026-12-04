@@ -1,8 +1,11 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2023-2026 iamr0s, InstallerX Revived contributors
 package com.rosan.installer.ui.page.main.installer.dialog.inner
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LinearWavyProgressIndicator
@@ -15,79 +18,89 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.rosan.installer.R
-import com.rosan.installer.data.installer.repo.InstallerRepo
+import com.rosan.installer.domain.engine.model.install.InstallPhase
+import com.rosan.installer.ui.page.main.installer.InstallerStage
 import com.rosan.installer.ui.page.main.installer.InstallerViewAction
 import com.rosan.installer.ui.page.main.installer.InstallerViewModel
-import com.rosan.installer.ui.page.main.installer.InstallerViewState
+import com.rosan.installer.ui.page.main.installer.dialog.DialogButton
 import com.rosan.installer.ui.page.main.installer.dialog.DialogInnerParams
 import com.rosan.installer.ui.page.main.installer.dialog.DialogParams
 import com.rosan.installer.ui.page.main.installer.dialog.DialogParamsType
+import com.rosan.installer.ui.page.main.installer.dialog.dialogButtons
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun installingDialog(
-    installer: InstallerRepo, viewModel: InstallerViewModel
-): DialogParams {
-    val state = viewModel.state
+fun installingDialog(viewModel: InstallerViewModel): DialogParams {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val stage = uiState.stage
 
-    val installingState = state as? InstallerViewState.Installing
+    val installingStage = stage as? InstallerStage.Installing
 
     // Call InstallInfoDialog for base structure (icon, title, subtitle with new version)
     val baseParams = installInfoDialog(
-        installer = installer,
         viewModel = viewModel,
-        onTitleExtraClick = {}
+        onTitleExtraClick = {},
     )
 
     // Override text and buttons
     return baseParams.copy(
         text = DialogInnerParams(
-            DialogParamsType.InstallerInstalling.id
+            DialogParamsType.InstallerInstalling.id,
         ) {
             Column {
-                if (installingState != null) {
-                    val displayLabel = installingState.appLabel ?: "Unknown"
-
-                    val formattedText = if (installingState.total > 1) {
+                if (installingStage != null) {
+                    val statusText = if (installingStage.total > 1) {
                         stringResource(
                             R.string.installing_progress_text,
-                            displayLabel,
-                            installingState.current,
-                            installingState.total
+                            installingStage.appLabel ?: "Unknown",
+                            installingStage.current,
+                            installingStage.total,
                         )
-                    } else null
-
-                    formattedText?.let {
-                        Text(
-                            text = it,
-                            style = MaterialTheme.typography.bodyMedium,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(bottom = 8.dp)
+                    } else {
+                        stringResource(
+                            when (installingStage.phase) {
+                                InstallPhase.WRITING -> R.string.installer_writing
+                                InstallPhase.INSTALLING -> R.string.installer_installing
+                            },
                         )
                     }
+
+                    Text(
+                        text = statusText,
+                        style = MaterialTheme.typography.bodyMedium,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 8.dp),
+                    )
                 }
                 // --- M3E ---
-                val currentProgress = installingState?.progress
-                if (currentProgress != null && currentProgress > 0f) {
+                val determinateProgress = installingStage?.let { installing ->
+                    installing.progress.takeIf { progress ->
+                        progress > 0f &&
+                            (installing.total > 1 || installing.phase == InstallPhase.WRITING)
+                    }
+                }
+                if (determinateProgress != null) {
                     val animatedProgress by animateFloatAsState(
-                        targetValue = currentProgress,
+                        targetValue = determinateProgress,
                         animationSpec = ProgressIndicatorDefaults.ProgressAnimationSpec,
-                        label = "ProgressBarAnimation"
+                        label = "ProgressBarAnimation",
                     )
-
                     LinearWavyProgressIndicator(
                         progress = { animatedProgress },
-                        modifier = Modifier.fillMaxWidth(),
-                        amplitude = { 0f }
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(8.dp),
                     )
                 } else {
-                    // other method have unspecified progress
+                    // A single install can keep running after all bytes have been staged. Show an
+                    // indeterminate indicator while PackageInstaller verifies and commits it.
                     LinearWavyProgressIndicator(
                         modifier = Modifier.fillMaxWidth(),
-                        amplitude = 0f // not wavy
+                        amplitude = 0f, // not wavy
                     )
                 }
             }
@@ -95,10 +108,10 @@ fun installingDialog(
         buttons = dialogButtons(DialogParamsType.ButtonsCancel.id) {
             // Provides a button to move to background
             listOf(
-                DialogButton(stringResource(R.string.installer_silent_install)) {
+                DialogButton(stringResource(R.string.installer_move_to_background)) {
                     viewModel.dispatch(InstallerViewAction.Background)
-                }
+                },
             )
-        }
+        },
     )
 }

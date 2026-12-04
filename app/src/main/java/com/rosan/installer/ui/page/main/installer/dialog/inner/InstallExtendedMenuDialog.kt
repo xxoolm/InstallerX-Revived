@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2025-2026 InstallerX Revived contributors
 package com.rosan.installer.ui.page.main.installer.dialog.inner
 
 import androidx.compose.foundation.layout.Arrangement
@@ -22,13 +24,14 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.ExposedDropdownMenu
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -44,47 +47,70 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.rosan.installer.R
-import com.rosan.installer.data.app.model.entity.AppEntity
-import com.rosan.installer.data.app.model.entity.DataType
-import com.rosan.installer.data.app.util.rememberInstallOptions
-import com.rosan.installer.data.app.util.sortedBest
-import com.rosan.installer.data.installer.model.entity.ExtendedMenuEntity
-import com.rosan.installer.data.installer.model.entity.ExtendedMenuItemEntity
-import com.rosan.installer.data.installer.repo.InstallerRepo
-import com.rosan.installer.data.settings.model.datastore.entity.NamedPackage
-import com.rosan.installer.data.settings.model.room.entity.ConfigEntity
+import com.rosan.installer.domain.engine.model.packageinfo.AppEntity
+import com.rosan.installer.domain.engine.model.packageinfo.sortedBest
+import com.rosan.installer.domain.engine.model.source.DataType
+import com.rosan.installer.domain.settings.model.app.NamedPackage
+import com.rosan.installer.domain.settings.model.config.Authorizer
+import com.rosan.installer.domain.settings.model.config.InstallerMode
 import com.rosan.installer.ui.icons.AppIcons
 import com.rosan.installer.ui.page.main.installer.InstallerViewAction
 import com.rosan.installer.ui.page.main.installer.InstallerViewModel
+import com.rosan.installer.ui.page.main.installer.components.permissionIcon
+import com.rosan.installer.ui.page.main.installer.components.rememberInstallOptions
+import com.rosan.installer.ui.page.main.installer.dialog.DialogButton
 import com.rosan.installer.ui.page.main.installer.dialog.DialogInnerParams
 import com.rosan.installer.ui.page.main.installer.dialog.DialogParams
 import com.rosan.installer.ui.page.main.installer.dialog.DialogParamsType
-import com.rosan.installer.util.getBestPermissionLabel
+import com.rosan.installer.ui.page.main.installer.dialog.ExtendedMenuEntity
+import com.rosan.installer.ui.page.main.installer.dialog.ExtendedMenuItemEntity
+import com.rosan.installer.ui.page.main.installer.dialog.dialogButtons
+import com.rosan.installer.util.pm.getBestPermissionLabel
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun installExtendedMenuDialog(
-    installer: InstallerRepo, viewModel: InstallerViewModel
-): DialogParams {
-    val currentPackageName by viewModel.currentPackageName.collectAsState()
+fun installExtendedMenuDialog(viewModel: InstallerViewModel): DialogParams {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val currentPackageName = uiState.currentPackageName
+    val managedPackages = uiState.managedInstallerPackages
+
+    val installFlags = uiState.config.installFlags
+    val installerMode = uiState.config.installerMode
+    val selectedInstallerPackageName = uiState.config.installer
+    val selectedUserId = uiState.config.targetUserId
+    val customizeUserEnabled = uiState.config.enableCustomizeUser
+    val authorizer = uiState.config.authorizer
+
     val containerType =
-        installer.analysisResults.find { it.packageName == currentPackageName }?.appEntities?.first()?.app?.sourceType
-    val installOptions = rememberInstallOptions(installer.config.authorizer)
-    val installFlags by viewModel.installFlags.collectAsState()
-    val managedPackages by viewModel.managedInstallerPackages.collectAsState()
-    val selectedInstallerPackageName by viewModel.selectedInstaller.collectAsState()
+        uiState.analysisResults.find { it.packageName == currentPackageName }?.appEntities?.first()?.app?.sourceType
+    val installOptions = rememberInstallOptions(uiState.config.authorizer)
+
     val selectedInstaller = remember(selectedInstallerPackageName, managedPackages) {
         managedPackages.find { it.packageName == selectedInstallerPackageName }
     }
-    val availableUsers by viewModel.availableUsers.collectAsState()
-    val selectedUserId by viewModel.selectedUserId.collectAsState()
-    val customizeUserEnabled = installer.config.enableCustomizeUser
-    val defaultInstallerHintText = stringResource(id = R.string.config_follow_settings)
-    val menuEntities = remember(installOptions, selectedInstaller, customizeUserEnabled, selectedUserId, availableUsers) {
+
+    // Resolve description string for the current mode
+    val modeDesc = when (installerMode) {
+        InstallerMode.Self -> stringResource(R.string.config_installer_mode_self)
+        InstallerMode.Initiator -> stringResource(R.string.config_installer_mode_initiator)
+        InstallerMode.Custom -> stringResource(R.string.config_installer_mode_custom)
+    }
+
+    val menuEntities = remember(
+        installOptions,
+        selectedInstaller,
+        installerMode,
+        modeDesc,
+        customizeUserEnabled,
+        selectedUserId,
+        uiState.availableUsers,
+        authorizer,
+    ) {
         buildList {
             // Permission List
-            if (containerType == DataType.APK)
+            if (containerType == DataType.APK) {
                 add(
                     ExtendedMenuEntity(
                         action = InstallExtendedMenuAction.PermissionList,
@@ -93,50 +119,44 @@ fun installExtendedMenuDialog(
                             nameResourceId = R.string.permission_list,
                             descriptionResourceId = R.string.permission_list_desc,
                             icon = AppIcons.Permission,
-                            action = null
-                        )
-                    )
+                            action = null,
+                        ),
+                    ),
                 )
+            }
 
-            // Installer selection
-            if (installer.config.authorizer == ConfigEntity.Authorizer.Root ||
-                installer.config.authorizer == ConfigEntity.Authorizer.Shizuku
-            ) {
+            // Installer Mode selection (Always shown for Root/Shizuku)
+            if (authorizer == Authorizer.Root || authorizer == Authorizer.Shizuku) {
                 add(
                     ExtendedMenuEntity(
-                        action = InstallExtendedMenuAction.CustomizeInstaller,
+                        action = InstallExtendedMenuAction.CustomizeInstallerMode,
                         menuItem = ExtendedMenuItemEntity(
-                            nameResourceId = R.string.config_installer,
-                            description = selectedInstaller?.name ?: defaultInstallerHintText,
+                            nameResourceId = R.string.config_declare_installer,
+                            // description will be dynamically calculated below in MenuItemWidget
                             icon = AppIcons.InstallSource,
-                            action = null
-                        )
-                    )
+                            action = null,
+                        ),
+                    ),
                 )
             }
 
             // User selection
-            if ((installer.config.authorizer == ConfigEntity.Authorizer.Root ||
-                        installer.config.authorizer == ConfigEntity.Authorizer.Shizuku
-                        ) && customizeUserEnabled
-            ) {
+            if ((authorizer == Authorizer.Root || authorizer == Authorizer.Shizuku) && customizeUserEnabled) {
                 add(
                     ExtendedMenuEntity(
                         action = InstallExtendedMenuAction.CustomizeUser,
                         menuItem = ExtendedMenuItemEntity(
                             nameResourceId = R.string.config_target_user,
-                            description = availableUsers[selectedUserId] ?: "Unknown User",
+                            description = uiState.availableUsers[selectedUserId] ?: "Unknown User",
                             icon = AppIcons.InstallUser,
-                            action = null
-                        )
-                    )
+                            action = null,
+                        ),
+                    ),
                 )
             }
 
-            // 动态安装选项
-            if (installer.config.authorizer == ConfigEntity.Authorizer.Root ||
-                installer.config.authorizer == ConfigEntity.Authorizer.Shizuku
-            ) {
+            // Dynamic installation options
+            if (authorizer == Authorizer.Root || authorizer == Authorizer.Shizuku) {
                 installOptions.forEach { option ->
                     add(
                         ExtendedMenuEntity(
@@ -145,38 +165,50 @@ fun installExtendedMenuDialog(
                                 nameResourceId = option.labelResource,
                                 descriptionResourceId = option.descResource,
                                 icon = null,
-                                action = option
-                            )
-                        )
+                                action = option,
+                            ),
+                        ),
                     )
                 }
             }
         }.toMutableStateList()
     }
 
-
     return DialogParams(
-        icon = DialogInnerParams(DialogParamsType.IconMenu.id, /*menuIcon*/{}),
+        icon = DialogInnerParams(DialogParamsType.IconMenu.id, /*menuIcon*/ {}),
         title = DialogInnerParams(
             DialogParamsType.InstallExtendedMenu.id,
         ) {
             Text(
                 text = stringResource(R.string.extended_menu),
-                style = MaterialTheme.typography.headlineMediumEmphasized
+                style = MaterialTheme.typography.headlineMediumEmphasized,
             )
         },
         content = DialogInnerParams(DialogParamsType.InstallExtendedMenu.id) {
-            MenuItemWidget(menuEntities, viewModel, installFlags, managedPackages, availableUsers)
+            MenuItemWidget(
+                entities = menuEntities,
+                viewmodel = viewModel,
+                installFlags = installFlags,
+                installerMode = installerMode,
+                selectedInstallerPackageName = selectedInstallerPackageName,
+                managedPackages = managedPackages,
+                availableUsers = uiState.availableUsers,
+                defaultInstallerFromSettings = uiState.defaultInstallerFromSettings,
+            )
         },
         buttons = dialogButtons(
-            DialogParamsType.InstallExtendedMenu.id
+            DialogParamsType.InstallExtendedMenu.id,
         ) {
-            listOf(DialogButton(stringResource(R.string.next)) {
-                viewModel.dispatch(InstallerViewAction.InstallPrepare)
-            }, DialogButton(stringResource(R.string.cancel)) {
-                viewModel.dispatch(InstallerViewAction.Close)
-            })
-        })
+            listOf(
+                DialogButton(stringResource(R.string.next)) {
+                    viewModel.dispatch(InstallerViewAction.InstallPrepare)
+                },
+                DialogButton(stringResource(R.string.cancel)) {
+                    viewModel.dispatch(InstallerViewAction.Close)
+                },
+            )
+        },
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -184,12 +216,14 @@ fun installExtendedMenuDialog(
 fun MenuItemWidget(
     entities: SnapshotStateList<ExtendedMenuEntity>,
     viewmodel: InstallerViewModel,
-    installFlags: Int, // flags from viewmodel
+    installFlags: Int,
+    installerMode: InstallerMode,
+    selectedInstallerPackageName: String?,
     managedPackages: List<NamedPackage>,
-    availableUsers: Map<Int, String>
+    availableUsers: Map<Int, String>,
+    defaultInstallerFromSettings: String?,
 ) {
     val haptic = LocalHapticFeedback.current
-    val defaultInstallerFromSettings by viewmodel.defaultInstallerFromSettings.collectAsState()
 
     // Define shapes for different positions
     val cornerRadius = 16.dp
@@ -198,25 +232,26 @@ fun MenuItemWidget(
         topStart = cornerRadius,
         topEnd = cornerRadius,
         bottomStart = connectionRadius,
-        bottomEnd = connectionRadius
+        bottomEnd = connectionRadius,
     )
     val middleShape = RoundedCornerShape(connectionRadius)
     val bottomShape = RoundedCornerShape(
         topStart = connectionRadius,
         topEnd = connectionRadius,
         bottomStart = cornerRadius,
-        bottomEnd = cornerRadius
+        bottomEnd = cornerRadius,
     )
     val singleShape = RoundedCornerShape(cornerRadius)
 
     LazyColumn(
-        verticalArrangement = Arrangement.spacedBy(4.dp), // 卡片之间的间距
+        // Spacing between cards
+        verticalArrangement = Arrangement.spacedBy(4.dp),
         modifier = Modifier
             .padding(horizontal = 16.dp, vertical = 8.dp)
             .heightIn(max = 325.dp)
             .clip(
                 // Clip the whole column to ensure content stays within the rounded bounds.
-                if (entities.size == 1) singleShape else RoundedCornerShape(cornerRadius)
+                if (entities.size == 1) singleShape else RoundedCornerShape(cornerRadius),
             ),
     ) {
         itemsIndexed(entities, key = { _, item -> item.menuItem.nameResourceId }) { index, item ->
@@ -229,28 +264,64 @@ fun MenuItemWidget(
             }
 
             when (item.action) {
-                is InstallExtendedMenuAction.CustomizeInstaller -> {
+                is InstallExtendedMenuAction.CustomizeInstallerMode -> {
                     var expanded by remember { mutableStateOf(false) }
+
+                    // 1. Get all required string resources
+                    val modeSelf = stringResource(R.string.config_installer_mode_self)
+                    val modeInitiator = stringResource(R.string.config_installer_mode_initiator)
+                    val followSettingsText = stringResource(id = R.string.config_follow_settings)
+
+                    // 2. Build a unified option list
+                    val unifiedOptions = remember(managedPackages, modeSelf, modeInitiator, followSettingsText) {
+                        buildList {
+                            add(modeSelf) // Index 0
+                            add(modeInitiator) // Index 1
+                            add(followSettingsText) // Index 2
+                            addAll(managedPackages.map { it.name }) // Index 3+
+                        }
+                    }
+
+                    // 3. Compute the currently displayed description text
+                    val currentDescription =
+                        remember(installerMode, selectedInstallerPackageName, defaultInstallerFromSettings, managedPackages) {
+                            when (installerMode) {
+                                InstallerMode.Self -> modeSelf
+
+                                InstallerMode.Initiator -> modeInitiator
+
+                                InstallerMode.Custom -> {
+                                    if (selectedInstallerPackageName == defaultInstallerFromSettings ||
+                                        selectedInstallerPackageName == null
+                                    ) {
+                                        followSettingsText
+                                    } else {
+                                        managedPackages.find { it.packageName == selectedInstallerPackageName }?.name
+                                            ?: followSettingsText
+                                    }
+                                }
+                            }
+                        }
 
                     ExposedDropdownMenuBox(
                         expanded = expanded,
-                        onExpandedChange = { expanded = !expanded }
+                        onExpandedChange = { expanded = !expanded },
                     ) {
                         Card(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable), // This is important for the dropdown position
-                            onClick = { /* Card itself is not clickable, dropdown handles it */ },
+                                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
+                            onClick = { /* Dropdown handles click */ },
                             shape = shape,
                             elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
                         ) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 16.dp, vertical = 12.dp),
                                 horizontalArrangement = Arrangement.spacedBy(16.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Icon(
                                     modifier = Modifier.size(24.dp),
@@ -261,46 +332,48 @@ fun MenuItemWidget(
                                     Text(
                                         text = stringResource(item.menuItem.nameResourceId),
                                         style = MaterialTheme.typography.titleMedium,
-                                        color = MaterialTheme.colorScheme.onSurface
+                                        color = MaterialTheme.colorScheme.onSurface,
                                     )
-                                    // Use the dynamic description from the entity
-                                    item.menuItem.description?.let { description ->
-                                        Text(
-                                            text = description,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
+                                    // Dynamically display the current installer source description
+                                    Text(
+                                        text = currentDescription,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
                                 }
                                 Icon(
                                     imageVector = Icons.TwoTone.ArrowDropDown,
-                                    contentDescription = "Open menu"
+                                    contentDescription = null,
                                 )
                             }
                         }
 
-                        // The actual dropdown menu
                         ExposedDropdownMenu(
                             expanded = expanded,
-                            onDismissRequest = { expanded = false }
+                            onDismissRequest = { expanded = false },
                         ) {
-                            // "System Default" option
-                            // Not needed for the moment
-                            DropdownMenuItem(
-                                text = { Text(text = stringResource(id = R.string.config_follow_settings)) },
-                                onClick = {
-                                    viewmodel.dispatch(InstallerViewAction.SetInstaller(defaultInstallerFromSettings))
-                                    expanded = false
-                                }
-                            )
-                            // Options from managed packages
-                            managedPackages.forEach { pkg ->
+                            unifiedOptions.forEachIndexed { index, title ->
                                 DropdownMenuItem(
-                                    text = { Text(text = pkg.name) },
+                                    text = { Text(text = title) },
                                     onClick = {
-                                        viewmodel.dispatch(InstallerViewAction.SetInstaller(pkg.packageName))
+                                        when (index) {
+                                            0 -> viewmodel.dispatch(InstallerViewAction.SetInstallerMode(InstallerMode.Self))
+
+                                            1 -> viewmodel.dispatch(InstallerViewAction.SetInstallerMode(InstallerMode.Initiator))
+
+                                            2 -> {
+                                                viewmodel.dispatch(InstallerViewAction.SetInstallerMode(InstallerMode.Custom))
+                                                viewmodel.dispatch(InstallerViewAction.SetInstaller(defaultInstallerFromSettings))
+                                            }
+
+                                            else -> {
+                                                viewmodel.dispatch(InstallerViewAction.SetInstallerMode(InstallerMode.Custom))
+                                                val pkg = managedPackages.getOrNull(index - 3)
+                                                viewmodel.dispatch(InstallerViewAction.SetInstaller(pkg?.packageName))
+                                            }
+                                        }
                                         expanded = false
-                                    }
+                                    },
                                 )
                             }
                         }
@@ -312,7 +385,7 @@ fun MenuItemWidget(
 
                     ExposedDropdownMenuBox(
                         expanded = expanded,
-                        onExpandedChange = { expanded = !expanded }
+                        onExpandedChange = { expanded = !expanded },
                     ) {
                         Card(
                             modifier = Modifier
@@ -321,14 +394,14 @@ fun MenuItemWidget(
                             onClick = { /* No-op */ },
                             shape = shape,
                             elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
                         ) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 16.dp, vertical = 12.dp),
                                 horizontalArrangement = Arrangement.spacedBy(16.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Icon(
                                     modifier = Modifier.size(24.dp),
@@ -339,26 +412,26 @@ fun MenuItemWidget(
                                     Text(
                                         text = stringResource(item.menuItem.nameResourceId),
                                         style = MaterialTheme.typography.titleMedium,
-                                        color = MaterialTheme.colorScheme.onSurface
+                                        color = MaterialTheme.colorScheme.onSurface,
                                     )
                                     item.menuItem.description?.let { description ->
                                         Text(
                                             text = description,
                                             style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                     }
                                 }
                                 Icon(
                                     imageVector = Icons.TwoTone.ArrowDropDown,
-                                    contentDescription = "Open menu"
+                                    contentDescription = "Open menu",
                                 )
                             }
                         }
 
                         ExposedDropdownMenu(
                             expanded = expanded,
-                            onDismissRequest = { expanded = false }
+                            onDismissRequest = { expanded = false },
                         ) {
                             availableUsers.forEach { (userId, userName) ->
                                 DropdownMenuItem(
@@ -366,7 +439,7 @@ fun MenuItemWidget(
                                     onClick = {
                                         viewmodel.dispatch(InstallerViewAction.SetTargetUser(userId))
                                         expanded = false
-                                    }
+                                    },
                                 )
                             }
                         }
@@ -379,8 +452,21 @@ fun MenuItemWidget(
                         else -> null
                     }
 
-                    // 判断是否选中，仅对安装选项有效
+                    // Check if selected, valid only for install options
                     val isSelected = option?.let { (installFlags and it.value) != 0 } ?: false
+
+                    // Determine background container color
+                    val containerColor = if (option != null && isSelected) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainer
+                    }
+
+                    // Automatically derive optimal content color based on container color
+                    val contentColor = MaterialTheme.colorScheme.contentColorFor(containerColor)
+
+                    // Derive a variant color for secondary text with alpha modification
+                    val variantContentColor = contentColor.copy(alpha = 0.7f)
 
                     Card(
                         modifier = Modifier.fillMaxWidth(),
@@ -406,45 +492,28 @@ fun MenuItemWidget(
                                 else -> {}
                             }
                         },
-                        elevation = CardDefaults.cardElevation(
-                            defaultElevation = 0.dp, // if (option != null && isSelected) 1.dp else 2.dp
-                        ),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                         colors = CardDefaults.cardColors(
-                            containerColor = if (option != null && isSelected)
-                                MaterialTheme.colorScheme.primaryContainer
-                            else
-                                MaterialTheme.colorScheme.surfaceContainer
-                        )
+                            containerColor = containerColor,
+                            contentColor = contentColor,
+                        ),
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp, vertical = 12.dp),
                             horizontalArrangement = Arrangement.spacedBy(16.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Box(
                                 modifier = Modifier.size(24.dp),
-                                contentAlignment = Alignment.Center
+                                contentAlignment = Alignment.Center,
                             ) {
                                 when (item.action) {
-                                    is InstallExtendedMenuAction.PermissionList ->
-                                        Icon(
-                                            modifier = Modifier.size(24.dp),
-                                            imageVector = item.menuItem.icon
-                                                ?: Icons.TwoTone.PermDeviceInformation,
-                                            contentDescription = stringResource(item.menuItem.nameResourceId),
-                                        )
-
-                                    is InstallExtendedMenuAction.CustomizeInstaller ->
-                                        Icon(
-                                            modifier = Modifier.size(24.dp),
-                                            imageVector = item.menuItem.icon
-                                                ?: Icons.TwoTone.PermDeviceInformation,
-                                            contentDescription = stringResource(item.menuItem.nameResourceId),
-                                        )
-
-                                    is InstallExtendedMenuAction.CustomizeUser ->
+                                    is InstallExtendedMenuAction.PermissionList,
+                                    is InstallExtendedMenuAction.CustomizeInstaller,
+                                    is InstallExtendedMenuAction.CustomizeUser,
+                                    ->
                                         Icon(
                                             modifier = Modifier.size(24.dp),
                                             imageVector = item.menuItem.icon
@@ -455,23 +524,27 @@ fun MenuItemWidget(
                                     is InstallExtendedMenuAction.InstallOption ->
                                         Checkbox(
                                             checked = isSelected,
-                                            onCheckedChange = null, // 交互处理在 Card 的 onClick 中
+                                            onCheckedChange = null, // Interaction is handled in the Card's onClick
                                         )
 
                                     is InstallExtendedMenuAction.TextField -> {}
+
+                                    else -> {}
                                 }
                             }
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = stringResource(item.menuItem.nameResourceId),
                                     style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    // Title inherits the default contentColor perfectly
+                                    color = contentColor,
                                 )
                                 item.menuItem.descriptionResourceId?.let { descriptionId ->
                                     Text(
                                         text = stringResource(descriptionId),
                                         style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        // Apply the derived variant color for the description
+                                        color = variantContentColor,
                                     )
                                 }
                             }
@@ -485,11 +558,12 @@ fun MenuItemWidget(
 }
 
 @Composable
-fun installExtendedMenuSubMenuDialog(
-    installer: InstallerRepo, viewModel: InstallerViewModel
-): DialogParams {
-    val currentPackageName by viewModel.currentPackageName.collectAsState()
-    val currentPackage = installer.analysisResults.find { it.packageName == currentPackageName }
+fun installExtendedMenuSubMenuDialog(viewModel: InstallerViewModel): DialogParams {
+    // Observe the single source of truth
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val currentPackageName = uiState.currentPackageName
+
+    val currentPackage = uiState.analysisResults.find { it.packageName == currentPackageName }
 
     val entity = currentPackage?.appEntities
         ?.filter { it.selected }
@@ -508,7 +582,7 @@ fun installExtendedMenuSubMenuDialog(
             Text(stringResource(R.string.permission_list))
         },
         content = DialogInnerParams(
-            DialogParamsType.InstallExtendedSubMenu.id
+            DialogParamsType.InstallExtendedSubMenu.id,
         ) {
             LazyColumn(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -516,65 +590,76 @@ fun installExtendedMenuSubMenuDialog(
                     .padding(horizontal = 16.dp, vertical = 0.dp)
                     .heightIn(max = 400.dp),
             ) {
-                itemsIndexed(permissionList) { index, permission ->
+                itemsIndexed(permissionList) { _, permission ->
                     PermissionCard(
                         permission = permission,
-                        // 从 ViewModel 的 state 中读取是否选中
-                        isHighlight = false
+                        // Note: If you need to read selection state from viewmodel later, use uiState here
+                        isHighlight = false,
                     )
                 }
                 item { Spacer(modifier = Modifier.size(1.dp)) }
             }
         },
         buttons = dialogButtons(
-            DialogParamsType.InstallExtendedSubMenu.id
+            DialogParamsType.InstallExtendedSubMenu.id,
         ) {
-            listOf(DialogButton(stringResource(R.string.previous)) {
-                viewModel.dispatch(InstallerViewAction.InstallExtendedMenu)
-            })
-        })
+            listOf(
+                DialogButton(stringResource(R.string.previous)) {
+                    viewModel.dispatch(InstallerViewAction.InstallExtendedMenu)
+                },
+            )
+        },
+    )
 }
 
 @Composable
-fun PermissionCard(
-    permission: String,
-    isHighlight: Boolean,
-) {
+fun PermissionCard(permission: String, isHighlight: Boolean) {
     val context = LocalContext.current
 
     val permissionLabel = remember(permission) {
         context.getBestPermissionLabel(permission)
     }
 
+    // Determine the background color
+    val containerColor = if (isHighlight) {
+        MaterialTheme.colorScheme.primaryContainer
+    } else {
+        MaterialTheme.colorScheme.surfaceContainer
+    }
+
+    // Automatically get the matching content color
+    val contentColor = MaterialTheme.colorScheme.contentColorFor(containerColor)
+
+    // Create a variant color based on the content color for secondary text
+    val variantContentColor = contentColor.copy(alpha = 0.7f)
+
     Card(
         modifier = Modifier.fillMaxWidth(),
-        elevation = CardDefaults.cardElevation(
-            0.dp, // if (isHighlight) 1.dp else 4.dp
-        ),
+        elevation = CardDefaults.cardElevation(0.dp),
         colors = CardDefaults.cardColors(
-            containerColor = if (isHighlight)
-                MaterialTheme.colorScheme.primaryContainer
-            else
-                MaterialTheme.colorScheme.surfaceContainer
-        )
+            containerColor = containerColor,
+            contentColor = contentColor,
+        ),
     ) {
         Column(
             modifier = Modifier
                 .padding(16.dp)
                 .fillMaxSize(),
-            horizontalAlignment = Alignment.Start
+            horizontalAlignment = Alignment.Start,
         ) {
             Text(
-                // 直接使用我们计算好的标签
+                // Use the calculated label
                 text = permissionLabel,
                 style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface,
+                // Inherits contentColor from Card by default, but you can explicitly set it
+                color = contentColor,
             )
             Text(
-                // 副标题仍然显示原始权限字符串
+                // Subtitle shows the original permission string
                 text = permission,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                // Use the variant color
+                color = variantContentColor,
             )
         }
     }

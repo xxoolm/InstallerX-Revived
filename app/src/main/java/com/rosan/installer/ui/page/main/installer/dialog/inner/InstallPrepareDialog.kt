@@ -1,6 +1,7 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2023-2026 iamr0s, InstallerX Revived contributors
 package com.rosan.installer.ui.page.main.installer.dialog.inner
 
-import android.annotation.SuppressLint
 import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
@@ -8,109 +9,121 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.rosan.installer.R
-import com.rosan.installer.build.RsConfig
-import com.rosan.installer.build.model.entity.Manufacturer
-import com.rosan.installer.data.app.model.entity.AppEntity
-import com.rosan.installer.data.app.model.entity.DataType
-import com.rosan.installer.data.app.model.entity.SignatureMatchStatus
-import com.rosan.installer.data.app.util.sortedBest
-import com.rosan.installer.data.installer.repo.InstallerRepo
+import com.rosan.installer.core.device.model.Manufacturer
+import com.rosan.installer.core.env.DeviceConfig
+import com.rosan.installer.domain.device.provider.DeviceCapabilityProvider
+import com.rosan.installer.domain.engine.model.packageinfo.AppEntity
+import com.rosan.installer.domain.engine.model.packageinfo.sortedBest
+import com.rosan.installer.domain.engine.model.source.DataType
+import com.rosan.installer.domain.engine.usecase.AnalyzeInstallStateUseCase
 import com.rosan.installer.ui.icons.AppIcons
 import com.rosan.installer.ui.page.main.installer.InstallerViewAction
 import com.rosan.installer.ui.page.main.installer.InstallerViewModel
+import com.rosan.installer.ui.page.main.installer.components.WarningTextBlock
+import com.rosan.installer.ui.page.main.installer.components.failedIcon
+import com.rosan.installer.ui.page.main.installer.dialog.DialogButton
 import com.rosan.installer.ui.page.main.installer.dialog.DialogInnerParams
 import com.rosan.installer.ui.page.main.installer.dialog.DialogParams
 import com.rosan.installer.ui.page.main.installer.dialog.DialogParamsType
+import com.rosan.installer.ui.page.main.installer.dialog.dialogButtons
+import com.rosan.installer.ui.page.main.installer.mapper.InstallNoticeResources
+import com.rosan.installer.ui.page.main.installer.mapper.InstallStateUiMapper
 import com.rosan.installer.ui.page.main.widget.chip.Chip
-
-// Assume pausingIcon is accessible
+import com.rosan.installer.ui.page.main.widget.chip.InstallInfoChipGroup
+import org.koin.compose.koinInject
 
 @Composable
-private fun installPrepareEmptyDialog(
-    viewModel: InstallerViewModel
-): DialogParams {
-    return DialogParams(
-        icon = DialogInnerParams(
-            DialogParamsType.IconPausing.id, pausingIcon
-        ), title = DialogInnerParams(
-            DialogParamsType.InstallerPrepare.id,
-        ) {
-            Text(stringResource(R.string.installer_prepare_install))
-        }, text = DialogInnerParams(
-            DialogParamsType.InstallerPrepareEmpty.id
-        ) {
-            Text(stringResource(R.string.installer_prepare_install_empty))
-        }, buttons = dialogButtons(
-            DialogParamsType.ButtonsCancel.id
-        ) {
-            listOf(DialogButton(stringResource(R.string.previous)) {
+private fun installPrepareEmptyDialog(viewModel: InstallerViewModel) = DialogParams(
+    icon = DialogInnerParams(
+        DialogParamsType.IconError.id,
+        failedIcon,
+    ),
+    title = DialogInnerParams(
+        DialogParamsType.InstallerPrepare.id,
+    ) {
+        Text(stringResource(R.string.installer_prepare_install))
+    },
+    text = DialogInnerParams(
+        DialogParamsType.InstallerPrepareEmpty.id,
+    ) {
+        Text(stringResource(R.string.installer_prepare_install_empty))
+    },
+    buttons = dialogButtons(
+        DialogParamsType.ButtonsCancel.id,
+    ) {
+        listOf(
+            DialogButton(stringResource(R.string.previous)) {
                 viewModel.dispatch(InstallerViewAction.InstallChoice)
-            }, DialogButton(stringResource(R.string.cancel)) {
+            },
+            DialogButton(stringResource(R.string.cancel)) {
                 viewModel.dispatch(InstallerViewAction.Close)
-            })
-        })
-}
+            },
+        )
+    },
+)
 
 @Composable
-private fun installPrepareTooManyDialog(
-    installer: InstallerRepo, viewModel: InstallerViewModel
-): DialogParams {
-    return DialogParams(
-        icon = DialogInnerParams(
-            DialogParamsType.IconPausing.id, pausingIcon
-        ), title = DialogInnerParams(
-            DialogParamsType.InstallerPrepare.id,
-        ) {
-            Text(stringResource(R.string.installer_prepare_install))
-        }, text = DialogInnerParams(
-            DialogParamsType.InstallerPrepareTooMany.id
-        ) {
-            Text(stringResource(R.string.installer_prepare_install_too_many))
-        }, buttons = dialogButtons(
-            DialogParamsType.ButtonsCancel.id
-        ) {
-            listOf(DialogButton(stringResource(R.string.previous)) {
+private fun installPrepareTooManyDialog(viewModel: InstallerViewModel) = DialogParams(
+    icon = DialogInnerParams(
+        DialogParamsType.IconError.id,
+        failedIcon,
+    ),
+    title = DialogInnerParams(
+        DialogParamsType.InstallerPrepare.id,
+    ) {
+        Text(stringResource(R.string.installer_prepare_install))
+    },
+    text = DialogInnerParams(
+        DialogParamsType.InstallerPrepareTooMany.id,
+    ) {
+        Text(stringResource(R.string.installer_prepare_install_too_many))
+    },
+    buttons = dialogButtons(
+        DialogParamsType.ButtonsCancel.id,
+    ) {
+        listOf(
+            DialogButton(stringResource(R.string.previous)) {
                 viewModel.dispatch(InstallerViewAction.InstallChoice)
-            }, DialogButton(stringResource(R.string.cancel)) {
+            },
+            DialogButton(stringResource(R.string.cancel)) {
                 viewModel.dispatch(InstallerViewAction.Close)
-            })
-        })
-}
+            },
+        )
+    },
+)
 
-
-@SuppressLint("UnrememberedMutableState")
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun installPrepareDialog( // 小写开头
-    installer: InstallerRepo, viewModel: InstallerViewModel
-): DialogParams {
-    val context = LocalContext.current
-    val currentPackageName by viewModel.currentPackageName.collectAsState()
-    val currentPackage = installer.analysisResults.find { it.packageName == currentPackageName }
-    val settings = viewModel.viewSettings
+fun installPrepareDialog(viewModel: InstallerViewModel): DialogParams {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val config = uiState.config
+    val currentPackageName = uiState.currentPackageName
+    val currentPackage = uiState.analysisResults.find { it.packageName == currentPackageName }
+    val settings = uiState.viewSettings
 
     // If there is no specific package to prepare, show an empty/error dialog.
     if (currentPackage == null) {
-        return if (installer.analysisResults.size > 1) {
-            installPrepareTooManyDialog(installer, viewModel)
+        return if (uiState.analysisResults.size > 1) {
+            installPrepareTooManyDialog(viewModel)
         } else {
             installPrepareEmptyDialog(viewModel)
         }
@@ -121,10 +134,12 @@ fun installPrepareDialog( // 小写开头
     val selectedEntities = currentPackage.appEntities.filter { it.selected }.map { it.app }
     if (selectedEntities.isEmpty()) return installPrepareEmptyDialog(viewModel)
 
-    val primaryEntity = allAvailableApps.filterIsInstance<AppEntity.BaseEntity>().firstOrNull()
-        ?: allAvailableApps.filterIsInstance<AppEntity.ModuleEntity>().firstOrNull()
-        ?: allAvailableApps.filterIsInstance<AppEntity.SplitEntity>().firstOrNull()
-        ?: allAvailableApps.sortedBest().firstOrNull() ?: selectedEntities.first()
+    val effectivePrimaryEntity = selectedEntities.filterIsInstance<AppEntity.BaseEntity>().firstOrNull()
+        ?: selectedEntities.filterIsInstance<AppEntity.ModuleEntity>().firstOrNull()
+        ?: selectedEntities.filterIsInstance<AppEntity.SplitEntity>().firstOrNull()
+        ?: selectedEntities.firstOrNull()
+        ?: allAvailableApps.sortedBest().firstOrNull()
+    val primaryEntity = effectivePrimaryEntity ?: return installPrepareEmptyDialog(viewModel)
 
     val entityToInstall = selectedEntities.filterIsInstance<AppEntity.BaseEntity>().firstOrNull()
     val containerType = primaryEntity.sourceType
@@ -132,185 +147,338 @@ fun installPrepareDialog( // 小写开头
 
     val isPureSplit = primaryEntity is AppEntity.SplitEntity
     val isBundleSplitUpdate = primaryEntity is AppEntity.BaseEntity &&
-            entityToInstall == null &&
-            selectedEntities.isNotEmpty()
+        entityToInstall == null &&
+        selectedEntities.isNotEmpty()
 
     val isSplitUpdateMode = (isBundleSplitUpdate || isPureSplit) && preInstallAppInfo != null
 
-    var showChips by remember { mutableStateOf(false) }
-    var autoDelete by remember { mutableStateOf(installer.config.autoDelete) }
-    var displaySdk by remember { mutableStateOf(installer.config.displaySdk) }
-    var displaySize by remember { mutableStateOf(installer.config.displaySize) }
-    var showOPPOSpecial by remember { mutableStateOf(settings.showOPPOSpecial) }
-
-    LaunchedEffect(autoDelete, displaySdk, displaySize) {
-        val currentConfig = installer.config
-        if (currentConfig.autoDelete != autoDelete) installer.config.autoDelete = autoDelete
-        if (currentConfig.displaySdk != displaySdk) installer.config.displaySdk = displaySdk
-        if (currentConfig.displaySize != displaySize) installer.config.displaySize = displaySize
+    var showChips by remember(settings.expandTemporarySettingsByDefault) {
+        mutableStateOf(settings.expandTemporarySettingsByDefault)
     }
-
     // Call InstallInfoDialog for base structure
     val baseParams = installInfoDialog(
-        installer = installer,
         viewModel = viewModel,
-        onTitleExtraClick = { showChips = !showChips }
+        onTitleExtraClick = { showChips = !showChips },
     )
 
+    val primaryColor = MaterialTheme.colorScheme.primary
     val errorColor = MaterialTheme.colorScheme.error
     val tertiaryColor = MaterialTheme.colorScheme.tertiary
 
+    val tagDowngrade = stringResource(R.string.tag_downgrade)
     val downgradeWarning = stringResource(R.string.installer_prepare_type_downgrade)
+    val tagSignature = stringResource(R.string.tag_signature)
+    val tagSignatureMatch = stringResource(R.string.tag_signature_match)
+    val tagSignatureRotation = stringResource(R.string.tag_signature_rotation)
+    val tagSignatureRotationUnconfirmed = stringResource(R.string.tag_signature_rotation_unconfirmed)
+    val tagAospSignature = stringResource(R.string.tag_aosp_signature)
+    val textAospSignature = stringResource(R.string.installer_prepare_aosp_signature)
+    val sigNewInstall = stringResource(R.string.installer_prepare_signature_new_install)
+    val sigMatch = stringResource(R.string.installer_prepare_signature_match)
+    val sigRotationCompatible = stringResource(R.string.installer_prepare_signature_rotation_compatible)
+    val sigCandidateRotationUnconfirmed =
+        stringResource(R.string.installer_prepare_signature_candidate_rotation_unconfirmed)
     val sigMismatchWarning = stringResource(R.string.installer_prepare_signature_mismatch)
     val sigUnknownWarning = stringResource(R.string.installer_prepare_signature_unknown)
+    val sigAnalysisIssue = stringResource(R.string.installer_prepare_signature_analysis_issue)
+    val sigSigningBlockNotInstalled =
+        stringResource(R.string.installer_prepare_signature_signing_block_not_installed)
+    val sigSigningBlockMatch = stringResource(R.string.installer_prepare_signature_signing_block_match)
+    val sigSigningBlockUnknown = stringResource(R.string.installer_prepare_signature_signing_block_unknown)
+    val labelPendingSignature = stringResource(R.string.installer_signature_pending_package)
+    val labelInstalledSignature = stringResource(R.string.installer_signature_installed_package)
+    val labelSignatureAnalysisIssues = stringResource(R.string.installer_signature_analysis_issues)
+    val labelSignatureVerificationFailedFiles = stringResource(R.string.installer_signature_verification_failed_files)
+    val labelSignatureSplitMismatchFiles = stringResource(R.string.installer_signature_split_mismatch_files)
+    val labelSignatureDuplicateSplitNames = stringResource(R.string.installer_signature_duplicate_split_names)
+    val labelSignatureSchemes = stringResource(R.string.installer_signature_schemes)
+    val labelSignatureDeclaredSchemes = stringResource(R.string.installer_signature_declared_schemes)
+    val labelSignatureCertificate = stringResource(R.string.installer_signature_certificate)
+    val labelSignatureCurrentCertificate = stringResource(R.string.installer_signature_current_certificate)
+    val labelSignatureCertificateLineage = stringResource(R.string.installer_signature_certificate_lineage)
+    val labelSignatureLineageCertificate = stringResource(R.string.installer_signature_lineage_certificate)
+    val labelSignatureCurrentMarker = stringResource(R.string.installer_signature_current_marker)
+    val labelSignatureSha256 = stringResource(R.string.installer_signature_sha256)
+    val labelSignatureSourceStampSha256 = stringResource(R.string.installer_signature_source_stamp_sha256)
+    val labelSignatureSourceStamp = stringResource(R.string.installer_signature_source_stamp)
+    val labelSignatureSourceStampStatus = stringResource(R.string.installer_signature_source_stamp_status)
+    val textSourceStampUnverified = stringResource(R.string.installer_signature_source_stamp_unverified)
+    val textSourceStampVerified = stringResource(R.string.installer_signature_source_stamp_verified)
+    val textSourceStampFailed = stringResource(R.string.installer_signature_source_stamp_failed)
+    val textSourceStampCertificateMismatch = stringResource(R.string.installer_signature_source_stamp_certificate_mismatch)
+    val textSourceStampVerificationError = stringResource(R.string.installer_signature_source_stamp_verification_error)
+    val labelSignatureSourceStampTimestamp = stringResource(R.string.installer_signature_source_stamp_timestamp)
+    val labelSignatureSourceStampCertificate = stringResource(R.string.installer_signature_source_stamp_certificate)
+    val labelSignatureSourceStampLineage = stringResource(R.string.installer_signature_source_stamp_lineage)
+    val labelSignatureInformation = stringResource(R.string.installer_signature_information)
+    val labelSignatureSha1 = stringResource(R.string.installer_signature_sha1)
+    val labelSignatureSubject = stringResource(R.string.installer_signature_subject)
+    val labelSignatureIssuer = stringResource(R.string.installer_signature_issuer)
+    val labelSignatureValidFrom = stringResource(R.string.installer_signature_valid_from)
+    val labelSignatureValidUntil = stringResource(R.string.installer_signature_valid_until)
+    val labelSignaturePublicKeyAlgorithm = stringResource(R.string.installer_signature_public_key_algorithm)
+    val labelSignatureAlgorithm = stringResource(R.string.installer_signature_algorithm)
+    val labelSignatureWarnings = stringResource(R.string.installer_signature_warnings)
+    val labelSignatureErrors = stringResource(R.string.installer_signature_errors)
+    val labelSignatureNoCertificates = stringResource(R.string.installer_signature_no_certificates)
+    val tagSdk = stringResource(R.string.tag_sdk)
     val sdkIncompatibleWarning = stringResource(R.string.installer_prepare_sdk_incompatible)
-    val (warningMessages, buttonTextId) = remember(currentPackage, entityToInstall, preInstallAppInfo) {
-        val oldInfo = currentPackage.installedAppInfo // Use currentPackage directly
-        val signatureStatus = currentPackage.signatureMatchStatus
+    val tagOplusOsdk = stringResource(R.string.tag_oplus_osdk)
+    val oplusOsdkIncompatibleWarning = stringResource(R.string.installer_prepare_oplus_osdk_incompatible)
+    val tagArch32 = stringResource(R.string.tag_arch_32)
+    val textArch32 = stringResource(R.string.installer_prepare_arch_32_notice)
+    val tagEmulated = stringResource(R.string.tag_arch_emulated)
+    val textArchMismatch = stringResource(R.string.installer_prepare_arch_mismatch_notice)
+    val tagIdentical = stringResource(R.string.tag_identical)
+    val textIdentical = stringResource(R.string.installer_prepare_identical_notice)
+    val tagXposed = stringResource(R.string.tag_xposed)
+    val labelXposedMinApi = stringResource(R.string.installer_xposed_min_api)
+    val labelXposedTargetApi = stringResource(R.string.installer_xposed_target_api)
 
-        val warnings = mutableListOf<Pair<String, Color>>()
-        var finalButtonTextId = R.string.install // Default button text
+    val labelSignatureHybridClassical = stringResource(R.string.installer_signature_hybrid_classical)
+    val labelSignatureHybridPqc = stringResource(R.string.installer_signature_hybrid_pqc)
 
-        // Determine the base operation type (upgrade, downgrade, etc.)
-        // This helps set the initial button text for non-error cases.
-        if (entityToInstall != null) {
-            if (oldInfo == null) {
-                finalButtonTextId = R.string.install // New install
-            } else {
-                when {
-                    entityToInstall.versionCode > oldInfo.versionCode -> {
-                        finalButtonTextId = R.string.upgrade
-                    }
-
-                    entityToInstall.versionCode < oldInfo.versionCode -> {
-                        warnings.add(downgradeWarning to errorColor)
-                        finalButtonTextId = R.string.install_anyway
-                    }
-
-                    oldInfo.isArchived -> {
-                        finalButtonTextId = R.string.unarchive
-                    }
-
-                    entityToInstall.versionName == oldInfo.versionName -> {
-                        finalButtonTextId = R.string.reinstall
-                    }
-
-                    else -> {
-                        finalButtonTextId = R.string.install // Sidegrade
-                    }
-                }
-            }
-        }
-
-        // Check for signature status. This has HIGHER priority and can OVERRIDE the button text.
-        // Currently only enable for APK and APKS
-        if (!isSplitUpdateMode && (containerType == DataType.APK || containerType == DataType.APKS))
-            when (signatureStatus) {
-                SignatureMatchStatus.MISMATCH -> {
-                    // Add the signature warning to the top of the list for prominence.
-                    warnings.add(
-                        0, // Add to the beginning
-                        sigMismatchWarning to errorColor
-                    )
-                    // CRITICAL: If signatures mismatch, ALWAYS force the button to "Install Anyway".
-                    finalButtonTextId = R.string.install_anyway
-                }
-
-                SignatureMatchStatus.UNKNOWN_ERROR -> {
-                    warnings.add(
-                        0,
-                        sigUnknownWarning to tertiaryColor
-                    )
-                }
-
-                else -> {
-                    // Signatures match or app not installed, do nothing.
-                }
-            }
-
-        // Final check for SDK incompatibility. This is a blocking error.
-        val newMinSdk = entityToInstall?.minSdk?.toIntOrNull()
-        if (newMinSdk != null && newMinSdk > Build.VERSION.SDK_INT) {
-            warnings.add(
-                0,
-                sdkIncompatibleWarning to errorColor
-            )
-        }
-
-        // Return the final list of warnings and the determined button text ID
-        Pair(warnings, finalButtonTextId)
+    val installResources = remember(primaryColor, errorColor, tertiaryColor, tagAospSignature, textAospSignature) {
+        InstallNoticeResources(
+            tagDowngrade = tagDowngrade,
+            textDowngrade = downgradeWarning,
+            tagSignature = tagSignature,
+            tagSignatureMatch = tagSignatureMatch,
+            tagSignatureRotation = tagSignatureRotation,
+            tagSignatureRotationUnconfirmed = tagSignatureRotationUnconfirmed,
+            tagAospSignature = tagAospSignature,
+            textAospSignature = textAospSignature,
+            textSigNewInstall = sigNewInstall,
+            textSigMatch = sigMatch,
+            textSigRotationCompatible = sigRotationCompatible,
+            textSigCandidateRotationUnconfirmed = sigCandidateRotationUnconfirmed,
+            textSigMismatch = sigMismatchWarning,
+            textSigUnknown = sigUnknownWarning,
+            textSigAnalysisIssue = sigAnalysisIssue,
+            textSigSigningBlockNotInstalled = sigSigningBlockNotInstalled,
+            textSigSigningBlockMatch = sigSigningBlockMatch,
+            textSigSigningBlockUnknown = sigSigningBlockUnknown,
+            labelPendingSignature = labelPendingSignature,
+            labelInstalledSignature = labelInstalledSignature,
+            labelSignatureAnalysisIssues = labelSignatureAnalysisIssues,
+            labelSignatureVerificationFailedFiles = labelSignatureVerificationFailedFiles,
+            labelSignatureSplitMismatchFiles = labelSignatureSplitMismatchFiles,
+            labelSignatureDuplicateSplitNames = labelSignatureDuplicateSplitNames,
+            labelSignatureSchemes = labelSignatureSchemes,
+            labelSignatureDeclaredSchemes = labelSignatureDeclaredSchemes,
+            labelSignatureCertificate = labelSignatureCertificate,
+            labelSignatureCurrentCertificate = labelSignatureCurrentCertificate,
+            labelSignatureCertificateLineage = labelSignatureCertificateLineage,
+            labelSignatureLineageCertificate = labelSignatureLineageCertificate,
+            labelSignatureCurrentMarker = labelSignatureCurrentMarker,
+            labelSignatureHybridClassical = labelSignatureHybridClassical,
+            labelSignatureHybridPqc = labelSignatureHybridPqc,
+            labelSignatureSha256 = labelSignatureSha256,
+            labelSignatureSourceStampSha256 = labelSignatureSourceStampSha256,
+            labelSignatureSourceStamp = labelSignatureSourceStamp,
+            labelSignatureSourceStampStatus = labelSignatureSourceStampStatus,
+            textSourceStampUnverified = textSourceStampUnverified,
+            textSourceStampVerified = textSourceStampVerified,
+            textSourceStampFailed = textSourceStampFailed,
+            textSourceStampCertificateMismatch = textSourceStampCertificateMismatch,
+            textSourceStampVerificationError = textSourceStampVerificationError,
+            labelSignatureSourceStampTimestamp = labelSignatureSourceStampTimestamp,
+            labelSignatureSourceStampCertificate = labelSignatureSourceStampCertificate,
+            labelSignatureSourceStampLineage = labelSignatureSourceStampLineage,
+            labelSignatureInformation = labelSignatureInformation,
+            labelSignatureSha1 = labelSignatureSha1,
+            labelSignatureSubject = labelSignatureSubject,
+            labelSignatureIssuer = labelSignatureIssuer,
+            labelSignatureValidFrom = labelSignatureValidFrom,
+            labelSignatureValidUntil = labelSignatureValidUntil,
+            labelSignaturePublicKeyAlgorithm = labelSignaturePublicKeyAlgorithm,
+            labelSignatureAlgorithm = labelSignatureAlgorithm,
+            labelSignatureWarnings = labelSignatureWarnings,
+            labelSignatureErrors = labelSignatureErrors,
+            labelSignatureNoCertificates = labelSignatureNoCertificates,
+            tagSdk = tagSdk,
+            textSdkIncompatible = sdkIncompatibleWarning,
+            tagOplusOsdk = tagOplusOsdk,
+            textOplusOsdkIncompatible = oplusOsdkIncompatibleWarning,
+            tagArch32 = tagArch32,
+            textArch32 = textArch32,
+            tagEmulated = tagEmulated,
+            textArchMismatchFormat = textArchMismatch,
+            tagIdentical = tagIdentical,
+            textIdentical = textIdentical,
+            tagXposed = tagXposed,
+            labelXposedMinApi = labelXposedMinApi,
+            labelXposedTargetApi = labelXposedTargetApi,
+            errorColor = errorColor,
+            tertiaryColor = tertiaryColor,
+            primaryColor = primaryColor,
+        )
     }
+
+    // Inject the pure domain use case
+    val analyzeInstallStateUseCase = koinInject<AnalyzeInstallStateUseCase>()
+    val deviceCapabilityProvider = koinInject<DeviceCapabilityProvider>()
+    val checkOplusOsdk = settings.showOPPOSpecial &&
+        (
+            DeviceConfig.currentManufacturer == Manufacturer.OPPO ||
+                DeviceConfig.currentManufacturer == Manufacturer.ONEPLUS
+            )
+    val deviceOplusOsdkVersion = if (checkOplusOsdk) deviceCapabilityProvider.oplusOSdkVersion else null
+
+    // Instantiate the UI mapper with the required Compose resources
+    val installStateUiMapper = remember(installResources) {
+        InstallStateUiMapper(installResources)
+    }
+
+    // Execute domain logic and map to UI state within the remember block
+    val checkAppSignature = settings.checkAppSignature
+    val installStateResult = remember(
+        currentPackage,
+        entityToInstall,
+        isSplitUpdateMode,
+        containerType,
+        checkAppSignature,
+        settings.showSignatureInfoOnMatch,
+        settings.showSignatureDetails,
+        settings.detectXposedModule,
+        checkOplusOsdk,
+        deviceOplusOsdkVersion,
+        installStateUiMapper,
+    ) {
+        // 1. Get pure domain state
+        val domainState = analyzeInstallStateUseCase(
+            currentPackage = currentPackage,
+            entityToInstall = entityToInstall,
+            primaryEntity = primaryEntity,
+            isSplitUpdateMode = isSplitUpdateMode,
+            containerType = containerType,
+            systemArch = DeviceConfig.currentArchitecture,
+            systemSdkInt = Build.VERSION.SDK_INT,
+            checkOplusOsdk = checkOplusOsdk,
+            deviceOplusOsdkVersion = deviceOplusOsdkVersion,
+            checkAppSignature = checkAppSignature,
+            showSignatureInfoOnMatch = settings.showSignatureInfoOnMatch,
+            showSignatureDetails = settings.showSignatureDetails,
+            detectXposedModule = settings.detectXposedModule,
+        )
+
+        // 2. Map to UI state
+        installStateUiMapper.mapToUiState(domainState)
+    }
+    val notices = installStateResult.notices
+    val buttonTextId = installStateResult.buttonTextId
 
     return baseParams.copy(
         // Subtitle is inherited from InstallInfoDialog (shows new version + package name)
         text = DialogInnerParams(
-            DialogParamsType.InstallerPrepareInstall.id
+            DialogParamsType.InstallerPrepareInstall.id,
         ) {
             LazyColumn(horizontalAlignment = Alignment.CenterHorizontally) {
-                item { WarningTextBlock(warnings = warningMessages) }
+                item {
+                    InstallInfoChipGroup(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        notices = notices,
+                    )
+                }
+                item {
+                    AnimatedVisibility(
+                        visible = (primaryEntity is AppEntity.ModuleEntity) &&
+                            primaryEntity.description.isNotBlank() &&
+                            config.displaySdk,
+                        enter = fadeIn() + expandVertically(),
+                        exit = fadeOut() + shrinkVertically(),
+                    ) {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        ) {
+                            Text(
+                                text = (primaryEntity as AppEntity.ModuleEntity).description,
+                                style = MaterialTheme.typography.bodyMedium,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(12.dp),
+                            )
+                        }
+                    }
+                }
                 item {
                     AnimatedVisibility(
                         visible = showChips,
                         enter = fadeIn() + expandVertically(),
-                        exit = fadeOut() + shrinkVertically()
+                        exit = fadeOut() + shrinkVertically(),
                     ) {
                         FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Chip(
-                                selected = autoDelete,
+                                selected = config.autoDelete, // Read directly from config
                                 onClick = {
-                                    val newValue = !autoDelete
-                                    autoDelete = newValue
-                                    installer.config.autoDelete = newValue
+                                    // Update via ViewModel
+                                    viewModel.updateConfig { it.copy(autoDelete = !it.autoDelete) }
                                 },
                                 label = stringResource(id = R.string.config_auto_delete),
-                                icon = AppIcons.Delete
+                                icon = AppIcons.Delete,
                             )
-                            if (primaryEntity !is AppEntity.ModuleEntity)
-                                Chip(
-                                    selected = displaySdk,
-                                    onClick = {
-                                        val newValue = !displaySdk
-                                        displaySdk = newValue
-                                        installer.config.displaySdk = newValue
-                                    },
-                                    label = stringResource(id = R.string.config_display_sdk_version),
-                                    icon = AppIcons.Info
-                                )
                             Chip(
-                                selected = displaySize,
+                                selected = config.displaySdk, // Read directly from config
                                 onClick = {
-                                    val newValue = !displaySize
-                                    displaySize = newValue
-                                    installer.config.displaySize = newValue
+                                    // Update via ViewModel
+                                    viewModel.updateConfig { it.copy(displaySdk = !it.displaySdk) }
+                                },
+                                label = stringResource(id = R.string.config_display_sdk_version),
+                                icon = AppIcons.Info,
+                            )
+                            Chip(
+                                selected = config.displaySize, // Read directly from config
+                                onClick = {
+                                    // Update via ViewModel
+                                    viewModel.updateConfig { it.copy(displaySize = !it.displaySize) }
                                 },
                                 label = stringResource(id = R.string.config_display_size),
-                                icon = AppIcons.ShowSize
+                                icon = AppIcons.ShowSize,
                             )
-                            if (RsConfig.currentManufacturer == Manufacturer.OPPO || RsConfig.currentManufacturer == Manufacturer.ONEPLUS)
+                            if (DeviceConfig.currentManufacturer == Manufacturer.OPPO ||
+                                DeviceConfig.currentManufacturer == Manufacturer.ONEPLUS
+                            ) {
                                 Chip(
-                                    selected = showOPPOSpecial,
+                                    selected = settings.showOPPOSpecial, // From viewSettings
                                     onClick = {
-                                        val newValue = !showOPPOSpecial
-                                        showOPPOSpecial = newValue
-                                        settings.copy(showOPPOSpecial = newValue)
+                                        val newValue = !settings.showOPPOSpecial
+                                        viewModel.dispatch(InstallerViewAction.SetTempShowOPPOSpecial(newValue))
                                     },
                                     label = stringResource(id = R.string.installer_show_oem_special),
-                                    icon = AppIcons.OEMSpecial
+                                    icon = AppIcons.OEMSpecial,
                                 )
+                            }
                         }
+                    }
+                }
+
+                val isInvalidSplitInstall = currentPackage.installedAppInfo == null &&
+                    entityToInstall == null &&
+                    selectedEntities.any { it is AppEntity.SplitEntity }
+
+                if (isInvalidSplitInstall) {
+                    item {
+                        WarningTextBlock(
+                            listOf(Pair(stringResource(R.string.installer_splits_invalid_tip), MaterialTheme.colorScheme.error)),
+                        )
                     }
                 }
             }
         },
         buttons = dialogButtons(
-            DialogParamsType.InstallerPrepareInstall.id
+            DialogParamsType.InstallerPrepareInstall.id,
         ) {
             // --- Use buildList to dynamically create buttons ---
             buildList {
                 val isAPK =
-                    containerType == DataType.APKS || containerType == DataType.XAPK || containerType == DataType.APKM || containerType == DataType.MIXED_MODULE_APK
+                    containerType == DataType.APKS || containerType == DataType.XAPK || containerType == DataType.APKM ||
+                        containerType == DataType.MIXED_MODULE_APK
 
                 val canInstallBaseEntity = (primaryEntity as? AppEntity.BaseEntity)?.let { base ->
                     if (entityToInstall != null) {
@@ -330,36 +498,66 @@ fun installPrepareDialog( // 小写开头
                     currentPackage.installedAppInfo != null
                 } ?: false
 
-                val canInstall = canInstallBaseEntity || canInstallModuleEntity || canInstallSplitEntity
+                val canInstall = !installStateResult.isOplusOsdkIncompatible &&
+                    (canInstallBaseEntity || canInstallModuleEntity || canInstallSplitEntity)
+
                 // only when the entity is a split APK, XAPK, or APKM
                 if (canInstall && settings.showExtendedMenu && isAPK) {
-                    add(DialogButton(stringResource(R.string.install_choice), 1f) {
-                        viewModel.dispatch(InstallerViewAction.InstallChoice)
-                    })
+                    add(
+                        DialogButton(stringResource(R.string.install_choice), 1f) {
+                            viewModel.dispatch(InstallerViewAction.InstallChoice)
+                        },
+                    )
                 }
                 if (canInstall) {
-                    add(DialogButton(stringResource(buttonTextId), 1f) {
-                        viewModel.dispatch(InstallerViewAction.Install)
-                        if (settings.autoSilentInstall)
-                            viewModel.dispatch(InstallerViewAction.Background)
-                    })
+                    add(
+                        DialogButton(
+                            text = stringResource(buttonTextId),
+                            weight = 1f,
+                            onLongClick = if (settings.longClickBackgroundInstall) {
+                                {
+                                    // Trigger install directly
+                                    viewModel.dispatch(InstallerViewAction.Install(true))
+                                    // Force background auto silent install regardless of settings
+                                    if (!viewModel.isInstallingModule) {
+                                        viewModel.dispatch(InstallerViewAction.Background)
+                                    }
+                                }
+                            } else {
+                                null
+                            },
+                            onClick = {
+                                viewModel.dispatch(InstallerViewAction.Install(true))
+                                if (settings.autoSilentInstall && !viewModel.isInstallingModule) {
+                                    viewModel.dispatch(InstallerViewAction.Background)
+                                }
+                            },
+                        ),
+                    )
                 }
                 // else if app can be installed and extended menu is shown
                 if (canInstall && settings.showExtendedMenu && primaryEntity !is AppEntity.ModuleEntity) {
-                    add(DialogButton(stringResource(R.string.menu), 2f) {
-                        viewModel.dispatch(InstallerViewAction.InstallExtendedMenu)
-                    })
+                    add(
+                        DialogButton(stringResource(R.string.menu), 1f) {
+                            viewModel.dispatch(InstallerViewAction.InstallExtendedMenu)
+                        },
+                    )
                 }
-                if (canInstall && !settings.showExtendedMenu && isAPK)
-                    add(DialogButton(stringResource(R.string.install_choice), 1f) {
-                        viewModel.dispatch(InstallerViewAction.InstallChoice)
-                    })
+                if (canInstall && !settings.showExtendedMenu && isAPK) {
+                    add(
+                        DialogButton(stringResource(R.string.install_choice), 1f) {
+                            viewModel.dispatch(InstallerViewAction.InstallChoice)
+                        },
+                    )
+                }
                 // Cancel button always shown
-                add(DialogButton(stringResource(R.string.cancel), 1f) {
-                    viewModel.dispatch(InstallerViewAction.Close)
-                })
+                add(
+                    DialogButton(stringResource(R.string.cancel), 1f) {
+                        viewModel.dispatch(InstallerViewAction.Close)
+                    },
+                )
             }
             // --- BuildList END ---
-        }
+        },
     )
 }

@@ -1,103 +1,138 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2025-2026 InstallerX Revived contributors
 package com.rosan.installer.ui.activity
 
-import android.os.Build
+import android.content.Context
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
-import com.rosan.installer.build.model.impl.DeviceCapabilityChecker
-import com.rosan.installer.ui.common.LocalSessionInstallSupported
-import com.rosan.installer.ui.page.main.settings.SettingsPage
-import com.rosan.installer.ui.page.main.settings.preferred.PreferredViewAction
-import com.rosan.installer.ui.page.main.settings.preferred.PreferredViewModel
-import com.rosan.installer.ui.page.main.settings.preferred.PreferredViewState
-import com.rosan.installer.ui.page.miuix.settings.MiuixSettingsPage
-import com.rosan.installer.ui.theme.InstallerMaterialExpressiveTheme
-import com.rosan.installer.ui.theme.InstallerMiuixTheme
-import com.rosan.installer.ui.theme.m3color.ThemeMode
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
+import com.rosan.installer.R
+import com.rosan.installer.domain.settings.model.preferences.ThemeState
+import com.rosan.installer.domain.settings.provider.ThemeStateProvider
+import com.rosan.installer.framework.packageupdate.SelfUpdateRecoveryManager
+import com.rosan.installer.ui.navigation.InstallerNavContainer
+import com.rosan.installer.ui.page.miuix.widgets.InstallerMiuixComponentHost
+import com.rosan.installer.ui.theme.InstallerTheme
+import com.rosan.installer.ui.theme.LocalWindowLayoutInfo
+import com.rosan.installer.ui.theme.rememberWindowLayoutInfo
+import com.rosan.installer.util.toast
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import org.koin.androidx.viewmodel.ext.android.viewModel
-import org.koin.compose.koinInject
 import org.koin.core.component.KoinComponent
-import androidx.compose.material3.Surface as Material3Surface
-import top.yukonga.miuix.kmp.basic.Surface as MiuixSurface
+import org.koin.core.component.inject
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-class SettingsActivity : ComponentActivity(), KoinComponent {
-    private val preferredViewModel: PreferredViewModel by viewModel()
+class SettingsActivity :
+    ComponentActivity(),
+    KoinComponent {
+    companion object {
+        // InstallerActivity is singleInstance, so recover into the reusable normal app task
+        // before removing the temporary package-update task.
+        fun createSelfUpdateRecoveryIntent(context: Context) = Intent(context, SettingsActivity::class.java).apply {
+            addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP,
+            )
+        }
+    }
+
+    private val themeStateProvider by inject<ThemeStateProvider>()
+    private val selfUpdateRecoveryManager by inject<SelfUpdateRecoveryManager>()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         val splashScreen = installSplashScreen()
         // Enable edge-to-edge mode for immersive experience
         enableEdgeToEdge()
-        // Compat Navigation Bar color for Xiaomi Devices
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
-            window.isNavigationBarContrastEnforced = false
-        // Keep splash screen visible until data (theme setting) is loaded.
-        // We use a flag that will be updated by observing the ViewModel state.
-        var isLoading = true
-        splashScreen.setKeepOnScreenCondition { isLoading }
 
-        // Observe ViewModel loading state to dismiss the splash screen.
-        lifecycleScope.launch {
-            snapshotFlow { preferredViewModel.state.progress } // 监听 state.progress 属性
-                .map { it == PreferredViewState.Progress.Loaded }
-                .distinctUntilChanged()
-                .collect { isLoaded ->
-                    isLoading = !isLoaded // 当 progress变为Loaded时，isLoaded为true，isLoading变为false
-                }
-        }
+        var isThemeLoaded = false
+        // Keep splash screen visible until data is safely loaded
+        splashScreen.setKeepOnScreenCondition { !isThemeLoaded }
 
         super.onCreate(savedInstanceState)
+        showSelfUpdateSuccess()
         setContent {
-            val capabilityChecker = koinInject<DeviceCapabilityChecker>()
+            val uiState by themeStateProvider.themeStateFlow.collectAsStateWithLifecycle(initialValue = ThemeState())
+            isThemeLoaded = uiState.isLoaded
+
+            // Prevent heavy navigation setup until state is ready
+            if (!isThemeLoaded) return@setContent
+
+            val layoutInfo = rememberWindowLayoutInfo()
+
             CompositionLocalProvider(
-                LocalSessionInstallSupported provides capabilityChecker.isSessionInstallSupported
+                LocalWindowLayoutInfo provides layoutInfo,
             ) {
-                LaunchedEffect(Unit) {
-                    preferredViewModel.dispatch(PreferredViewAction.Init)
-                }
-                val state = preferredViewModel.state
-                val useDarkTheme = when (state.themeMode) {
-                    ThemeMode.LIGHT -> false
-                    ThemeMode.DARK -> true
-                    ThemeMode.SYSTEM -> isSystemInDarkTheme()
-                }
-                if (state.showMiuixUI) {
-                    InstallerMiuixTheme(
-                        darkTheme = useDarkTheme,
-                        themeMode = state.themeMode,
-                        useDynamicColor = state.useDynamicColor,
-                        useMiuixMonet = state.useMiuixMonet,
-                        compatStatusBarColor = true,
-                        seedColor = state.seedColor
-                    ) {
-                        MiuixSurface(modifier = Modifier.fillMaxSize()) {
-                            MiuixSettingsPage(preferredViewModel)
+                InstallerTheme(
+                    useMiuix = uiState.useMiuix,
+                    useMiuixOs4 = uiState.useMiuixOs4,
+                    themeMode = uiState.themeMode,
+                    paletteStyle = uiState.paletteStyle,
+                    colorSpec = uiState.colorSpec,
+                    useDynamicColor = uiState.useDynamicColor,
+                    useMiuixMonet = uiState.useMiuixMonet,
+                    seedColor = androidx.compose.ui.graphics.Color(uiState.seedColor),
+                    useAmoled = uiState.useAmoled,
+                ) {
+                    // Keep the host in every UI family and Miuix style, even though only Miuix uses it.
+                    // The host's Scaffold composes content in a SubcomposeLayout; making it conditional
+                    // forces the navigation tree to move out of a subcomposition disposed in the same
+                    // frame, which crashes with "Could not resolve state for movable content".
+                    InstallerMiuixComponentHost(
+                        useOs4 = InstallerTheme.useMiuixOs4,
+                        useBlur = uiState.useMiuix && uiState.useBlur,
+                        modifier = Modifier.fillMaxSize(),
+                        // The Box below paints the themed background, so skip the Scaffold's overdraw.
+                        containerColor = Color.Transparent,
+                    ) { scope ->
+                        val backgroundColor = if (uiState.useMiuix) {
+                            MiuixTheme.colorScheme.surface
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainer
                         }
-                    }
-                } else {
-                    InstallerMaterialExpressiveTheme(
-                        darkTheme = useDarkTheme,
-                        useDynamicColor = state.useDynamicColor,
-                        compatStatusBarColor = true,
-                        seedColor = state.seedColor,
-                        paletteStyle = state.paletteStyle
-                    ) {
-                        Material3Surface(modifier = Modifier.fillMaxSize()) {
-                            SettingsPage(preferredViewModel)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(backgroundColor)
+                                .then(scope.pageBackdropModifier),
+                        ) {
+                            InstallerNavContainer(uiState)
                         }
                     }
                 }
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        showSelfUpdateSuccess()
+    }
+
+    private fun showSelfUpdateSuccess() {
+        // Package replacement destroyed the original session; consume the durable handoff event
+        // instead of expecting a terminal progress state from the old process.
+        lifecycleScope.launch {
+            if (selfUpdateRecoveryManager.consumeCompletionNotice()) {
+                toast(R.string.self_update_install_success)
+            }
+        }
+        lifecycleScope.launch(Dispatchers.IO) {
+            selfUpdateRecoveryManager.deleteCompletedSource()
         }
     }
 }

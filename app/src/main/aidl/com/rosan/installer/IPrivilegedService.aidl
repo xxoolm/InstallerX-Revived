@@ -1,15 +1,9 @@
 package com.rosan.installer;
 
-import android.content.ComponentName;
-import android.content.Intent;
 import com.rosan.installer.ICommandOutputListener;
 
 /**
- * AIDL interface for privileged installer service.
- *
- * Provides methods for file operations, installer settings,
- * ADB verification management, and shell command execution
- * in a privileged process.
+ * Remote privileged operations that need a real user service process.
  */
 interface IPrivilegedService {
 
@@ -19,24 +13,6 @@ interface IPrivilegedService {
      * @param paths an array of absolute file paths to be deleted
      */
     void delete(in String[] paths);
-
-    /**
-     * Sets or unsets the default installer component.
-     *
-     * @param component the {@link ComponentName} of the installer to be set as default
-     * @param enable    {@code true} to enable the default installer,
-     *                  {@code false} to disable it
-     */
-    void setDefaultInstaller(in ComponentName component, boolean enable);
-
-    /**
-     * Starts an activity in a privileged process.
-     *
-     * @param intent the {@link Intent} describing the activity to start
-     * @return {@code true} if the activity was started successfully,
-     *         {@code false} otherwise
-     */
-    boolean startActivityPrivileged(in Intent intent);
 
     /**
      * Executes a shell command with arguments.
@@ -52,42 +28,8 @@ interface IPrivilegedService {
     void execArrWithCallback(in String[] command, ICommandOutputListener listener);
 
     /**
-     * Grants a runtime permission to a specified package using the privileged service.
-     *
-     * @param packageName the package name of the app to grant the permission to
-     * @param permission the name of the permission to grant (e.g., android.permission.CAMERA)
+     * Parses an APK that is only readable from this privileged process.
      */
-    void grantRuntimePermission(String packageName, String permission);
+    Bundle parsePackageArchive(String path);
 
-    /**
-     * Checks if a package has been granted a specific runtime permission.
-     * This bypasses standard package visibility restrictions.
-     *
-     * @param packageName The package name of the app to check.
-     * @param permission The full name of the permission to check.
-     * @return {@code true} if the permission is granted, {@code false} otherwise.
-     */
-    boolean isPermissionGranted(String packageName, String permission);
-
-    /**
-     * Retrieves a list of all users on the device.
-     *
-     * @return A Map where the key is the integer user ID and the value is the user's name.
-     */
-    Map getUsers();
-
-    /**
-     * Retrieves detailed information about an installation session (app name, icon).
-     * @param sessionId The ID of the session to query.
-     * @return A Bundle containing "appLabel" (String) and "appIcon" (byte[]),
-     * or null if the session is invalid or the query fails.
-     */
-    Bundle getSessionDetails(int sessionId);
-
-    /**
-     * Approves or rejects an installation session.
-     * @param sessionId The ID of the session.
-     * @param granted true to approve, false to reject.
-     */
-    void approveSession(int sessionId, boolean granted);
 }

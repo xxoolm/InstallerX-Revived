@@ -10,9 +10,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import top.yukonga.miuix.kmp.basic.DropdownColors
+import top.yukonga.miuix.kmp.basic.DropdownDefaults
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.extra.DropdownColors
-import top.yukonga.miuix.kmp.extra.DropdownDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 // Code from weishu/KernelSU
@@ -22,7 +22,7 @@ fun DropdownItem(
     optionSize: Int,
     index: Int,
     dropdownColors: DropdownColors = DropdownDefaults.dropdownColors(),
-    onSelectedIndexChange: (Int) -> Unit
+    onSelectedIndexChange: (Int) -> Unit,
 ) {
     val currentOnSelectedIndexChange = rememberUpdatedState(onSelectedIndexChange)
     val additionalTopPadding = if (index == 0) 20f.dp else 12f.dp
@@ -35,9 +35,9 @@ fun DropdownItem(
             .padding(horizontal = 20.dp)
             .padding(
                 top = additionalTopPadding,
-                bottom = additionalBottomPadding
+                bottom = additionalBottomPadding,
             ),
-        verticalAlignment = Alignment.CenterVertically
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = text,

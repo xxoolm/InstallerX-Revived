@@ -1,6 +1,7 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2025-2026 InstallerX Revived contributors
 package com.rosan.installer.ui.page.miuix.installer.sheetcontent
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,7 +15,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.ColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
@@ -27,14 +27,17 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rosan.installer.R
+import com.rosan.installer.ui.theme.miuixSheetCardColors
 import com.rosan.installer.ui.util.KeyEventBlocker
 import com.rosan.installer.ui.util.isGestureNavigation
 import top.yukonga.miuix.kmp.basic.Button
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardColors
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.theme.MiuixTheme.isDynamicColor
 
 /**
  * A Composable that displays the real-time output of a module installation process.
@@ -47,10 +50,9 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  */
 @Composable
 fun InstallModuleContent(
-    colorScheme: ColorScheme,
     outputLines: List<String>,
     isFinished: Boolean,
-    onClose: () -> Unit
+    onClose: () -> Unit,
 ) {
     KeyEventBlocker {
         it.key == Key.VolumeDown || it.key == Key.VolumeUp
@@ -59,16 +61,20 @@ fun InstallModuleContent(
 
     // Coroutine to auto-scroll to the bottom as new lines are added,
     // but ONLY if the installation is not yet finished.
-    LaunchedEffect(outputLines.size) {
-        if (!isFinished && outputLines.isNotEmpty()) {
-            lazyListState.animateScrollToItem(index = outputLines.size - 1)
+    LaunchedEffect(outputLines.size, isFinished) {
+        if (outputLines.isNotEmpty()) {
+            if (!isFinished) {
+                lazyListState.animateScrollToItem(index = outputLines.size - 1)
+            } else {
+                lazyListState.scrollToItem(index = outputLines.size - 1)
+            }
         }
     }
 
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+        verticalArrangement = Arrangement.Center,
     ) {
         // The main content area for log output. It will grow with content.
         Card(
@@ -76,14 +82,11 @@ fun InstallModuleContent(
                 .fillMaxWidth()
                 .heightIn(min = 300.dp)
                 .weight(1f, fill = false),
-            colors = CardColors(
-                color = if (isSystemInDarkTheme()) Color.Black else Color.White,
-                contentColor = MiuixTheme.colorScheme.onSurface
-            )
+            colors = miuixSheetCardColors(),
         ) {
             LazyColumn(
                 state = lazyListState,
-                modifier = Modifier.padding(vertical = 8.dp, horizontal = 12.dp)
+                modifier = Modifier.padding(vertical = 8.dp, horizontal = 12.dp),
             ) {
                 items(outputLines) { line ->
                     Text(
@@ -91,7 +94,7 @@ fun InstallModuleContent(
                         fontFamily = FontFamily.Monospace,
                         fontSize = 12.sp,
                         // Color-code the output: lines starting with "ERROR:" will be red.
-                        color = if (line.startsWith("ERROR:")) Color.Red else MiuixTheme.colorScheme.onSurface
+                        color = if (line.startsWith("ERROR:")) Color.Red else MiuixTheme.colorScheme.onSurface,
                     )
                 }
             }
@@ -101,19 +104,25 @@ fun InstallModuleContent(
 
         // The button at the bottom changes based on the finished state.
         if (isFinished) {
-            Button(
+            TextButton(
+                text = stringResource(R.string.close),
                 onClick = onClose,
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
                     .padding(top = 24.dp, bottom = if (isGestureNavigation()) 24.dp else 0.dp),
-            ) {
-                Text(stringResource(R.string.close))
-            }
+                colors = ButtonDefaults.textButtonColors(
+                    color = if (isDynamicColor) MiuixTheme.colorScheme.secondaryContainer else MiuixTheme.colorScheme.secondaryVariant,
+                    textColor = if (isDynamicColor) MiuixTheme.colorScheme.onSecondaryContainer else MiuixTheme.colorScheme.onSecondaryVariant,
+                ),
+            )
         } else {
             Button(
                 enabled = false,
                 onClick = {},
+                colors = ButtonDefaults.buttonColors(
+                    color = if (isDynamicColor) MiuixTheme.colorScheme.secondaryContainer else MiuixTheme.colorScheme.secondaryVariant,
+                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()

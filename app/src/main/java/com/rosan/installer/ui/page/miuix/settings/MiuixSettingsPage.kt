@@ -1,302 +1,161 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2025-2026 InstallerX Revived contributors
 package com.rosan.installer.ui.page.miuix.settings
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.calculateEndPadding
-import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.exclude
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.PagerState
-import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.RoomPreferences
-import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.navigation.NavController
-import androidx.navigation.NavType
-import androidx.navigation.compose.NavHost
-import androidx.navigation.compose.composable
-import androidx.navigation.compose.rememberNavController
-import androidx.navigation.navArgument
+import androidx.compose.ui.unit.sp
 import com.rosan.installer.R
 import com.rosan.installer.ui.icons.AppIcons
-import com.rosan.installer.ui.page.main.settings.config.all.AllViewAction
-import com.rosan.installer.ui.page.main.settings.config.all.AllViewEvent
-import com.rosan.installer.ui.page.main.settings.config.all.AllViewModel
-import com.rosan.installer.ui.page.main.settings.preferred.PreferredViewEvent
-import com.rosan.installer.ui.page.main.settings.preferred.PreferredViewModel
+import com.rosan.installer.ui.library.FloatingBottomBar
+import com.rosan.installer.ui.library.FloatingBottomBarMode
+import com.rosan.installer.ui.navigation.LocalNavigator
+import com.rosan.installer.ui.navigation.MainPagerState
+import com.rosan.installer.ui.navigation.Route
 import com.rosan.installer.ui.page.miuix.settings.config.all.MiuixAllPage
-import com.rosan.installer.ui.page.miuix.settings.config.apply.MiuixApplyPage
-import com.rosan.installer.ui.page.miuix.settings.config.edit.MiuixEditPage
+import com.rosan.installer.ui.page.miuix.settings.history.MiuixHistoryPage
+import com.rosan.installer.ui.page.miuix.settings.home.MiuixHomePage
 import com.rosan.installer.ui.page.miuix.settings.preferred.MiuixPreferredPage
-import com.rosan.installer.ui.page.miuix.settings.preferred.subpage.home.MiuixHomePage
-import com.rosan.installer.ui.page.miuix.settings.preferred.subpage.installer.MiuixInstallerGlobalSettingsPage
-import com.rosan.installer.ui.page.miuix.settings.preferred.subpage.lab.MiuixLabPage
-import com.rosan.installer.ui.page.miuix.settings.preferred.subpage.theme.MiuixThemeSettingsPage
-import com.rosan.installer.ui.page.miuix.widgets.ErrorDisplaySheet
-import com.rosan.installer.ui.theme.none
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.HazeStyle
-import dev.chrisbanes.haze.HazeTint
-import dev.chrisbanes.haze.hazeEffect
-import dev.chrisbanes.haze.materials.ExperimentalHazeMaterialsApi
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.launch
-import org.koin.androidx.compose.koinViewModel
-import org.koin.core.parameter.parametersOf
-import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.Card
+import com.rosan.installer.ui.page.miuix.widgets.InstallerMiuixGlassNavigationAction
+import com.rosan.installer.ui.page.miuix.widgets.InstallerMiuixGlassNavigationBar
 import top.yukonga.miuix.kmp.basic.FloatingActionButton
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.NavigationBar
+import top.yukonga.miuix.kmp.basic.NavigationBarItem
 import top.yukonga.miuix.kmp.basic.NavigationItem
+import top.yukonga.miuix.kmp.basic.NavigationRail
+import top.yukonga.miuix.kmp.basic.NavigationRailItem
+import top.yukonga.miuix.kmp.basic.NavigationRailValue
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.TopAppBar
-import top.yukonga.miuix.kmp.basic.VerticalDivider
+import top.yukonga.miuix.kmp.basic.SnackbarHost
+import top.yukonga.miuix.kmp.basic.SnackbarHostState
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.rememberNavigationRailState
+import top.yukonga.miuix.kmp.blur.BlendColorEntry
+import top.yukonga.miuix.kmp.blur.BlurColors
+import top.yukonga.miuix.kmp.blur.LayerBackdrop as MiuixLayerBackdrop
+import top.yukonga.miuix.kmp.blur.layerBackdrop as miuixLayerBackdrop
+import top.yukonga.miuix.kmp.blur.textureBlur
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.glass.Add
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.getWindowSize
 
-private object UIConstants {
-    val WIDE_SCREEN_THRESHOLD = 840.dp
-    val MEDIUM_WIDTH_THRESHOLD = 600.dp
-    const val PORTRAIT_ASPECT_RATIO_THRESHOLD = 1.2f
-}
-
-@OptIn(ExperimentalHazeMaterialsApi::class)
+/**
+ * Reusable Floating Bottom Bar
+ */
 @Composable
-fun MiuixSettingsPage(preferredViewModel: PreferredViewModel) {
-    val context = LocalContext.current
-    val navController = rememberNavController()
-
-    NavHost(
-        navController = navController,
-        startDestination = MiuixSettingsScreen.MiuixMain.route,
-        // Animation from KernelSU manager
-        enterTransition = {
-            slideInHorizontally(
-                initialOffsetX = { it },
-                animationSpec = tween(durationMillis = 500, easing = FastOutSlowInEasing)
-            )
-        },
-        exitTransition = {
-            slideOutHorizontally(
-                targetOffsetX = { -it / 5 },
-                animationSpec = tween(durationMillis = 500, easing = FastOutSlowInEasing)
-            )
-        },
-        popEnterTransition = {
-            slideInHorizontally(
-                initialOffsetX = { -it / 5 },
-                animationSpec = tween(durationMillis = 500, easing = FastOutSlowInEasing)
-            )
-        },
-        popExitTransition = {
-            slideOutHorizontally(
-                targetOffsetX = { it },
-                animationSpec = tween(durationMillis = 500, easing = FastOutSlowInEasing)
-            )
-        }
+private fun SettingsFloatingBottomBar(
+    mainPagerState: MainPagerState,
+    navigationItems: List<NavigationItem>,
+    useOs4: Boolean,
+    floatingBottomBarMode: FloatingBottomBarMode,
+    floatingBackdrop: MiuixLayerBackdrop,
+) {
+    val navigator = LocalNavigator.current
+    Box(
+        modifier = Modifier.fillMaxWidth(),
     ) {
-        composable(route = MiuixSettingsScreen.MiuixMain.route) {
-            val allViewModel: AllViewModel = koinViewModel { parametersOf(navController) }
-            LaunchedEffect(Unit) {
-                allViewModel.dispatch(AllViewAction.Init)
-            }
-
-            val navigationItems = listOf(
-                NavigationItem(
-                    label = stringResource(R.string.config),
-                    icon = Icons.Rounded.RoomPreferences
-                ),
-                NavigationItem(
-                    label = stringResource(R.string.preferred),
-                    icon = Icons.Rounded.Settings
-                )
+        if (useOs4) {
+            val horizontalSafeInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal).asPaddingValues()
+            val bottomMargin = maxOf(
+                24.dp,
+                WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 8.dp,
             )
-
-            val pagerState = rememberPagerState(pageCount = { navigationItems.size })
-            val coroutineScope = rememberCoroutineScope()
-            val snackBarHostState = remember { SnackbarHostState() }
-            val hazeState = remember { HazeState() }
-
-            // LaunchedEffect to handle snackbar events from AllViewModel
-            LaunchedEffect(Unit) {
-                allViewModel.eventFlow.collectLatest { event ->
-                    when (event) {
-                        is AllViewEvent.DeletedConfig -> {
-                            val result = snackBarHostState.showSnackbar(
-                                message = allViewModel.context.getString(R.string.delete_success),
-                                actionLabel = allViewModel.context.getString(R.string.restore),
-                                withDismissAction = true
+            InstallerMiuixGlassNavigationBar(
+                items = navigationItems,
+                selectedIndex = mainPagerState.selectedPage,
+                onSelect = { mainPagerState.animateToPage(it) },
+                backdrop = floatingBackdrop,
+                trailingAction = if (mainPagerState.selectedPage == 1) {
+                    {
+                        InstallerMiuixGlassNavigationAction(
+                            onClick = { navigator.push(Route.EditConfig(-1)) },
+                            backdrop = floatingBackdrop,
+                        ) {
+                            Icon(
+                                imageVector = MiuixIcons.Glass.Add,
+                                contentDescription = stringResource(R.string.add),
+                                modifier = Modifier.size(24.dp),
+                                tint = MiuixTheme.colorScheme.onSurface,
                             )
-                            if (result == SnackbarResult.ActionPerformed) {
-                                allViewModel.dispatch(
-                                    AllViewAction.RestoreDataConfig(configEntity = event.configEntity)
-                                )
-                            }
                         }
                     }
-                }
-            }
-
-            var errorDialogInfo by remember { mutableStateOf<PreferredViewEvent.ShowDefaultInstallerErrorDetail?>(null) }
-            val showErrorSheetState = remember { mutableStateOf(false) }
-
-            LaunchedEffect(Unit) {
-                preferredViewModel.uiEvents.collect { event ->
-                    snackBarHostState.currentSnackbarData?.dismiss()
-                    when (event) {
-                        is PreferredViewEvent.ShowDefaultInstallerResult -> {
-                            snackBarHostState.showSnackbar(event.message)
-                        }
-
-                        is PreferredViewEvent.ShowDefaultInstallerErrorDetail -> {
-                            val snackbarResult = snackBarHostState.showSnackbar(
-                                message = event.title,
-                                actionLabel = context.getString(R.string.details),
-                                duration = SnackbarDuration.Short
-                            )
-                            if (snackbarResult == SnackbarResult.ActionPerformed) {
-                                errorDialogInfo = event
-                                showErrorSheetState.value = true
-                            }
-                        }
-
-                        else -> {}
-                    }
-                }
-            }
-
-            // --- Layout Decision Logic ---
-            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                val isDefinitelyWide = maxWidth > UIConstants.WIDE_SCREEN_THRESHOLD
-                val isWideByShape =
-                    maxWidth > UIConstants.MEDIUM_WIDTH_THRESHOLD && (maxHeight.value / maxWidth.value < UIConstants.PORTRAIT_ASPECT_RATIO_THRESHOLD)
-                val isWideScreen = isDefinitelyWide || isWideByShape
-
-                if (isWideScreen) {
-                    SettingsWideScreenLayout(
-                        navController = navController,
-                        pagerState = pagerState,
-                        navigationItems = navigationItems,
-                        allViewModel = allViewModel,
-                        preferredViewModel = preferredViewModel,
-                        snackBarHostState = snackBarHostState,
-                        hazeState = hazeState
-                    )
                 } else {
-                    SettingsCompactLayout(
-                        navController = navController,
-                        pagerState = pagerState,
-                        navigationItems = navigationItems,
-                        allViewModel = allViewModel,
-                        preferredViewModel = preferredViewModel,
-                        snackBarHostState = snackBarHostState,
-                        hazeState = hazeState
+                    null
+                },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontalSafeInsets)
+                    .widthIn(max = 440.dp)
+                    .fillMaxWidth()
+                    .padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = bottomMargin),
+            )
+        } else {
+            FloatingBottomBar(
+                items = navigationItems,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(
+                        bottom = 12.dp + WindowInsets.navigationBars.asPaddingValues()
+                            .calculateBottomPadding(),
+                    ),
+                selectedIndex = { mainPagerState.selectedPage },
+                onSelected = { index ->
+                    mainPagerState.animateToPage(index)
+                },
+                backdrop = floatingBackdrop,
+                mode = floatingBottomBarMode,
+                iconContent = { item, _ ->
+                    Icon(
+                        imageVector = item.icon,
+                        contentDescription = null,
                     )
-                }
-            }
-
-            errorDialogInfo?.let { dialogInfo ->
-                ErrorDisplaySheet(
-                    showState = showErrorSheetState,
-                    exception = dialogInfo.exception,
-                    onDismissRequest = { showErrorSheetState.value = false },
-                    onRetry = errorDialogInfo?.retryAction?.let { retryAction ->
-                        {
-                            showErrorSheetState.value = false
-                            preferredViewModel.dispatch(retryAction)
-                        }
-                    },
-                    title = dialogInfo.title
-                )
-            }
-        }
-
-        composable(
-            route = MiuixSettingsScreen.MiuixEditConfig.route,
-            arguments = listOf(
-                navArgument("id") {
-                    type = NavType.LongType
-                }
-            ),
-        ) {
-            val id = it.arguments?.getLong("id")
-            MiuixEditPage(
-                navController = navController,
-                id = if (id != -1L) id
-                else null
+                },
+                labelContent = { item, _ ->
+                    Text(
+                        text = item.label,
+                        fontSize = 11.sp,
+                        lineHeight = 14.sp,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Visible,
+                    )
+                },
             )
-        }
-        composable(
-            route = MiuixSettingsScreen.MiuixApplyConfig.route,
-            arguments = listOf(
-                navArgument("id") {
-                    type = NavType.LongType
-                }
-            ),
-        ) {
-            val id = it.arguments?.getLong("id")!!
-            MiuixApplyPage(
-                navController = navController,
-                id = id
-            )
-        }
-        composable(route = MiuixSettingsScreen.MiuixAbout.route) {
-            MiuixHomePage(navController = navController, viewModel = preferredViewModel)
-        }
-        composable(route = MiuixSettingsScreen.MiuixTheme.route) {
-            MiuixThemeSettingsPage(navController = navController, viewModel = preferredViewModel)
-        }
-        composable(route = MiuixSettingsScreen.MiuixInstallerGlobal.route) {
-            MiuixInstallerGlobalSettingsPage(navController = navController, viewModel = preferredViewModel)
-        }
-        composable(route = MiuixSettingsScreen.MiuixLab.route) {
-            MiuixLabPage(navController = navController, viewModel = preferredViewModel)
         }
     }
 }
@@ -304,200 +163,194 @@ fun MiuixSettingsPage(preferredViewModel: PreferredViewModel) {
 /**
  * Compact Screen Layout (Portrait/Phone)
  */
-@OptIn(ExperimentalHazeMaterialsApi::class)
 @Composable
-private fun SettingsCompactLayout(
-    navController: NavController,
-    pagerState: PagerState,
+fun SettingsCompactLayout(
+    configCount: Int,
+    mainPagerState: MainPagerState,
     navigationItems: List<NavigationItem>,
-    allViewModel: AllViewModel,
-    preferredViewModel: PreferredViewModel,
-    snackBarHostState: SnackbarHostState,
-    hazeState: HazeState
+    snackbarHostState: SnackbarHostState,
+    useFloatingBottomBar: Boolean,
+    useOs4: Boolean,
+    floatingBottomBarMode: FloatingBottomBarMode,
+    floatingBackdrop: MiuixLayerBackdrop?,
+    miuixBackdrop: MiuixLayerBackdrop?,
 ) {
-    val coroutineScope = rememberCoroutineScope()
-    val hazeStyle = HazeStyle(
-        backgroundColor = MiuixTheme.colorScheme.surface,
-        tint = HazeTint(MiuixTheme.colorScheme.surface.copy(0.8f))
-    )
+    val navigator = LocalNavigator.current
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         bottomBar = {
-            NavigationBar(
-                modifier = Modifier.hazeEffect(hazeState) {
-                    style = hazeStyle
-                    blurRadius = 30.dp
-                    noiseFactor = 0f
-                },
-                color = Color.Transparent,
-                items = navigationItems,
-                selected = pagerState.currentPage,
-                showDivider = true,
-                onClick = { index ->
-                    coroutineScope.launch {
-                        pagerState.animateScrollToPage(index)
+            if (useFloatingBottomBar && floatingBackdrop != null) {
+                SettingsFloatingBottomBar(
+                    mainPagerState = mainPagerState,
+                    navigationItems = navigationItems,
+                    useOs4 = useOs4,
+                    floatingBottomBarMode = floatingBottomBarMode,
+                    floatingBackdrop = floatingBackdrop,
+                )
+            } else if (!useFloatingBottomBar) {
+                val blurActive = miuixBackdrop != null
+                val barColor = if (blurActive) Color.Transparent else MiuixTheme.colorScheme.surface
+                Box(
+                    modifier = Modifier
+                        .then(
+                            if (blurActive) {
+                                Modifier.textureBlur(
+                                    backdrop = miuixBackdrop,
+                                    shape = RectangleShape,
+                                    blurRadius = 25f,
+                                    colors = BlurColors(
+                                        blendColors = listOf(
+                                            BlendColorEntry(color = MiuixTheme.colorScheme.surface.copy(0.8f)),
+                                        ),
+                                    ),
+                                )
+                            } else {
+                                Modifier
+                            },
+                        )
+                        .background(barColor),
+                ) {
+                    NavigationBar(
+                        color = barColor,
+                    ) {
+                        navigationItems.forEachIndexed { index, item ->
+                            NavigationBarItem(
+                                selected = mainPagerState.selectedPage == index,
+                                onClick = {
+                                    mainPagerState.animateToPage(index)
+                                },
+                                icon = item.icon,
+                                label = item.label,
+                            )
+                        }
                     }
                 }
-            )
+            }
         },
-        snackbarHost = { SnackbarHost(hostState = snackBarHostState) },
+        snackbarHost = { SnackbarHost(state = snackbarHostState) },
         floatingActionButton = {
-            // FAB logic specifically tied to the first page (Config)
             AnimatedVisibility(
-                visible = pagerState.currentPage == 0,
+                visible = !useOs4 && mainPagerState.selectedPage == 1,
                 enter = scaleIn(),
-                exit = scaleOut()
+                exit = scaleOut(),
             ) {
                 FloatingActionButton(
                     modifier = Modifier.padding(end = 16.dp),
                     containerColor = if (MiuixTheme.isDynamicColor) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.background,
                     shadowElevation = 2.dp,
-                    onClick = { navController.navigate(MiuixSettingsScreen.Builder.MiuixEditConfig(null).route) }
+                    onClick = { navigator.push(Route.EditConfig(-1)) },
                 ) {
                     Icon(
                         imageVector = AppIcons.Add,
                         modifier = Modifier.size(40.dp),
                         contentDescription = stringResource(id = R.string.add),
-                        tint = if (MiuixTheme.isDynamicColor) MiuixTheme.colorScheme.onPrimary else MiuixTheme.colorScheme.primary
+                        tint = if (MiuixTheme.isDynamicColor) MiuixTheme.colorScheme.onPrimary else MiuixTheme.colorScheme.primary,
                     )
                 }
             }
-        }
+        },
     ) { paddingValues ->
-        InstallerPagerContent(
-            hazeState = hazeState,
-            pagerState = pagerState,
-            navController = navController,
-            allViewModel = allViewModel,
-            preferredViewModel = preferredViewModel,
+        SettingsPagerContent(
+            configCount = configCount,
+            mainPagerState = mainPagerState,
             navigationItems = navigationItems,
+            snackbarHostState = snackbarHostState,
             modifier = Modifier.fillMaxSize(),
-            outerPadding = paddingValues
+            outerPadding = paddingValues,
+            useFloatingBottomBar = useFloatingBottomBar,
+            useOs4 = useOs4,
+            floatingBackdrop = floatingBackdrop,
+            miuixBackdrop = miuixBackdrop,
         )
     }
 }
 
 /**
  * Wide Screen Layout (Tablet/Landscape)
- * Uses a Row to split the View into a Side Panel and Main Content.
  */
 @Composable
-private fun SettingsWideScreenLayout(
-    navController: NavController,
-    pagerState: PagerState,
+fun SettingsWideScreenLayout(
+    configCount: Int,
+    mainPagerState: MainPagerState,
     navigationItems: List<NavigationItem>,
-    allViewModel: AllViewModel,
-    preferredViewModel: PreferredViewModel,
-    snackBarHostState: SnackbarHostState,
-    hazeState: HazeState
+    snackbarHostState: SnackbarHostState,
+    useFloatingBottomBar: Boolean,
+    useOs4: Boolean,
+    floatingBottomBarMode: FloatingBottomBarMode,
+    floatingBackdrop: MiuixLayerBackdrop?,
+    miuixBackdrop: MiuixLayerBackdrop?,
 ) {
-    val layoutDirection = LocalLayoutDirection.current
-    val windowWidth = getWindowSize().width
+    if (useFloatingBottomBar) {
+        SettingsWideContent(
+            configCount = configCount,
+            mainPagerState = mainPagerState,
+            navigationItems = navigationItems,
+            snackbarHostState = snackbarHostState,
+            useFloatingBottomBar = true,
+            useOs4 = useOs4,
+            floatingBottomBarMode = floatingBottomBarMode,
+            floatingBackdrop = floatingBackdrop,
+            miuixBackdrop = miuixBackdrop,
+        )
+    } else {
+        val expandRail = shouldExpandNavigationRail()
+        val railState = rememberNavigationRailState(
+            initialValue = if (expandRail) NavigationRailValue.Expanded else NavigationRailValue.Collapsed,
+        )
+        val contentWindowInsets = WindowInsets.systemBars.union(
+            WindowInsets.displayCutout.exclude(
+                WindowInsets.displayCutout.only(WindowInsetsSides.Start),
+            ),
+        )
+        val startInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+            .only(WindowInsetsSides.Start)
 
-    // Draggable Divider Logic
-    var weight by remember(windowWidth) { mutableFloatStateOf(0.3f) } // Default narrower sidebar for settings
-    var potentialWeight by remember { mutableFloatStateOf(weight) }
-    val dragState = rememberDraggableState { delta ->
-        val nextPotentialWeight = potentialWeight + delta / windowWidth
-        potentialWeight = nextPotentialWeight
-        val clampedWeight = nextPotentialWeight.coerceIn(0.2f, 0.4f) // Restrict sidebar width
-        if (clampedWeight == nextPotentialWeight) {
-            weight = clampedWeight
+        LaunchedEffect(expandRail) {
+            if (expandRail) {
+                railState.expand()
+            } else {
+                railState.collapse()
+            }
         }
-    }
 
-    Scaffold(
-        modifier = Modifier.fillMaxSize()
-    ) { padding ->
         Row(
             modifier = Modifier
-                .background(MiuixTheme.colorScheme.surface)
-                .padding(
-                    start = padding.calculateStartPadding(layoutDirection),
-                    end = padding.calculateEndPadding(layoutDirection)
-                )
+                .fillMaxSize()
+                .background(MiuixTheme.colorScheme.surface),
         ) {
-            // Left Panel: Navigation Menu
-            Box(modifier = Modifier.weight(weight)) {
-                SettingsSidePanel(
-                    pagerState = pagerState,
-                    navigationItems = navigationItems
-                )
-            }
-
-            // Draggable Divider
-            VerticalDivider(
-                modifier = Modifier
-                    .draggable(
-                        state = dragState,
-                        orientation = Orientation.Horizontal
+            NavigationRail(
+                state = railState,
+            ) {
+                navigationItems.forEachIndexed { index, item ->
+                    NavigationRailItem(
+                        selected = mainPagerState.selectedPage == index,
+                        onClick = {
+                            mainPagerState.animateToPage(index)
+                        },
+                        icon = item.icon,
+                        label = item.label,
                     )
-                    .padding(horizontal = 6.dp)
-            )
-
-            // Right Panel: Content + FAB + Snackbar
-            Box(modifier = Modifier.weight(1f - weight)) {
-                SettingsWideContent(
-                    navController = navController,
-                    pagerState = pagerState,
-                    navigationItems = navigationItems,
-                    allViewModel = allViewModel,
-                    preferredViewModel = preferredViewModel,
-                    snackBarHostState = snackBarHostState,
-                    hazeState = hazeState
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun SettingsSidePanel(
-    pagerState: PagerState,
-    navigationItems: List<NavigationItem>
-) {
-    val coroutineScope = rememberCoroutineScope()
-    val scrollBehavior = MiuixScrollBehavior()
-    val layoutDirection = LocalLayoutDirection.current
-
-    Scaffold(
-        modifier = Modifier.fillMaxSize(),
-        contentWindowInsets = WindowInsets.none,
-        topBar = {
-            TopAppBar(
-                title = stringResource(R.string.app_name),
-                scrollBehavior = scrollBehavior
-            )
-        }
-    ) { padding ->
-        LazyColumn(
-            modifier = Modifier
-                .padding(start = padding.calculateStartPadding(layoutDirection))
-                .fillMaxHeight(),
-            contentPadding = PaddingValues(
-                top = padding.calculateTopPadding(),
-                bottom = padding.calculateBottomPadding() + 12.dp
-            )
-        ) {
-            item {
-                Spacer(modifier = Modifier.height(12.dp))
-                Card(
-                    modifier = Modifier.padding(horizontal = 12.dp)
-                ) {
-                    navigationItems.forEachIndexed { index, item ->
-                        BasicComponent(
-                            title = item.label,
-                            onClick = {
-                                coroutineScope.launch {
-                                    pagerState.scrollToPage(index)
-                                }
-                            },
-                            // Highlight selected item
-                            holdDownState = pagerState.currentPage == index
-                        )
-                    }
                 }
+            }
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .consumeWindowInsets(startInsets),
+            ) {
+                SettingsWideContent(
+                    configCount = configCount,
+                    mainPagerState = mainPagerState,
+                    navigationItems = navigationItems,
+                    snackbarHostState = snackbarHostState,
+                    useFloatingBottomBar = false,
+                    useOs4 = false,
+                    floatingBottomBarMode = FloatingBottomBarMode.None,
+                    floatingBackdrop = floatingBackdrop,
+                    miuixBackdrop = miuixBackdrop,
+                    contentWindowInsets = contentWindowInsets,
+                )
             }
         }
     }
@@ -505,89 +358,134 @@ private fun SettingsSidePanel(
 
 @Composable
 private fun SettingsWideContent(
-    navController: NavController,
-    pagerState: PagerState,
+    configCount: Int,
+    mainPagerState: MainPagerState,
     navigationItems: List<NavigationItem>,
-    allViewModel: AllViewModel,
-    preferredViewModel: PreferredViewModel,
-    snackBarHostState: SnackbarHostState,
-    hazeState: HazeState
+    snackbarHostState: SnackbarHostState,
+    useFloatingBottomBar: Boolean,
+    useOs4: Boolean,
+    floatingBottomBarMode: FloatingBottomBarMode,
+    floatingBackdrop: MiuixLayerBackdrop?,
+    miuixBackdrop: MiuixLayerBackdrop?,
+    contentWindowInsets: WindowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout),
 ) {
+    val navigator = LocalNavigator.current
     Scaffold(
         modifier = Modifier.fillMaxSize(),
-        contentWindowInsets = WindowInsets.systemBars.union(
-            WindowInsets.displayCutout.exclude(
-                WindowInsets.displayCutout.only(WindowInsetsSides.Start)
-            )
-        ),
-        snackbarHost = { SnackbarHost(hostState = snackBarHostState) },
+        contentWindowInsets = contentWindowInsets,
+        bottomBar = {
+            if (useFloatingBottomBar && floatingBackdrop != null) {
+                SettingsFloatingBottomBar(
+                    mainPagerState = mainPagerState,
+                    navigationItems = navigationItems,
+                    useOs4 = useOs4,
+                    floatingBottomBarMode = floatingBottomBarMode,
+                    floatingBackdrop = floatingBackdrop,
+                )
+            }
+        },
+        snackbarHost = { SnackbarHost(state = snackbarHostState) },
         floatingActionButton = {
             AnimatedVisibility(
-                visible = pagerState.currentPage == 0,
+                visible = !useOs4 && mainPagerState.selectedPage == 1,
                 enter = scaleIn(),
-                exit = scaleOut()
+                exit = scaleOut(),
             ) {
                 FloatingActionButton(
                     modifier = Modifier.padding(end = 16.dp),
                     containerColor = if (MiuixTheme.isDynamicColor) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.background,
                     shadowElevation = 2.dp,
-                    onClick = { navController.navigate(MiuixSettingsScreen.Builder.MiuixEditConfig(null).route) }
+                    onClick = { navigator.push(Route.EditConfig(-1)) },
                 ) {
                     Icon(
                         imageVector = AppIcons.Add,
                         modifier = Modifier.size(40.dp),
                         contentDescription = stringResource(id = R.string.add),
-                        tint = if (MiuixTheme.isDynamicColor) MiuixTheme.colorScheme.onPrimary else MiuixTheme.colorScheme.primary
+                        tint = if (MiuixTheme.isDynamicColor) MiuixTheme.colorScheme.onPrimary else MiuixTheme.colorScheme.primary,
                     )
                 }
             }
-        }
+        },
     ) { paddingValues ->
-        InstallerPagerContent(
-            hazeState = hazeState,
-            pagerState = pagerState,
-            navController = navController,
-            allViewModel = allViewModel,
-            preferredViewModel = preferredViewModel,
+        SettingsPagerContent(
+            configCount = configCount,
+            mainPagerState = mainPagerState,
             navigationItems = navigationItems,
+            snackbarHostState = snackbarHostState,
             modifier = Modifier.fillMaxSize(),
-            outerPadding = paddingValues
+            outerPadding = paddingValues,
+            useFloatingBottomBar = useFloatingBottomBar,
+            useOs4 = useOs4,
+            floatingBackdrop = floatingBackdrop,
+            miuixBackdrop = miuixBackdrop,
         )
     }
 }
 
 @Composable
-private fun InstallerPagerContent(
-    hazeState: HazeState,
-    pagerState: PagerState,
-    navController: NavController,
-    allViewModel: AllViewModel,
-    preferredViewModel: PreferredViewModel,
-    navigationItems: List<NavigationItem>,
+private fun shouldExpandNavigationRail(): Boolean {
+    val windowInfo = LocalWindowInfo.current
+    val density = LocalDensity.current
+    return with(density) {
+        windowInfo.containerSize.width.toDp() >= 1200.dp
+    }
+}
+
+@Composable
+private fun SettingsPagerContent(
+    configCount: Int,
     modifier: Modifier = Modifier,
-    outerPadding: PaddingValues
+    mainPagerState: MainPagerState,
+    navigationItems: List<NavigationItem>,
+    snackbarHostState: SnackbarHostState,
+    outerPadding: PaddingValues,
+    useFloatingBottomBar: Boolean,
+    useOs4: Boolean,
+    floatingBackdrop: MiuixLayerBackdrop?,
+    miuixBackdrop: MiuixLayerBackdrop?,
 ) {
     HorizontalPager(
-        state = pagerState,
+        state = mainPagerState.pagerState,
         userScrollEnabled = true,
         overscrollEffect = null,
+        beyondViewportPageCount = 1,
         modifier = modifier
+            .then(if (useFloatingBottomBar && floatingBackdrop != null) Modifier.miuixLayerBackdrop(floatingBackdrop) else Modifier)
+            .then(if (!useFloatingBottomBar && miuixBackdrop != null) Modifier.miuixLayerBackdrop(miuixBackdrop) else Modifier),
     ) { page ->
+        val useBlur = floatingBackdrop != null && miuixBackdrop != null
         when (page) {
-            0 -> MiuixAllPage(
-                navController = navController,
-                viewModel = allViewModel,
-                hazeState = hazeState,
+            0 -> MiuixHomePage(
+                enableBlur = useBlur,
+                useOs4 = useOs4,
                 title = navigationItems[page].label,
-                outerPadding = outerPadding
+                configCount = configCount,
+                outerPadding = outerPadding,
+                snackbarHostState = snackbarHostState,
+                onNavigateToProfiles = { mainPagerState.animateToPage(1) },
             )
 
-            1 -> MiuixPreferredPage(
-                navController = navController,
-                viewModel = preferredViewModel,
-                hazeState = hazeState,
+            1 -> MiuixAllPage(
+                enableBlur = useBlur,
+                useOs4 = useOs4,
                 title = navigationItems[page].label,
-                outerPadding = outerPadding
+                outerPadding = outerPadding,
+                snackbarHostState = snackbarHostState,
+            )
+
+            2 -> MiuixHistoryPage(
+                enableBlur = useBlur,
+                useOs4 = useOs4,
+                title = navigationItems[page].label,
+                outerPadding = outerPadding,
+            )
+
+            3 -> MiuixPreferredPage(
+                enableBlur = useBlur,
+                useOs4 = useOs4,
+                title = navigationItems[page].label,
+                outerPadding = outerPadding,
+                snackbarHostState = snackbarHostState,
             )
         }
     }

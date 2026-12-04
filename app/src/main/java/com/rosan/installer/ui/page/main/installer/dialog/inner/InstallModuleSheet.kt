@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2025-2026 InstallerX Revived contributors
 package com.rosan.installer.ui.page.main.installer.dialog.inner
 
 import androidx.compose.foundation.layout.Arrangement
@@ -31,6 +33,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rosan.installer.R
+import com.rosan.installer.domain.settings.model.preferences.RootMode
 import com.rosan.installer.ui.util.KeyEventBlocker
 
 /**
@@ -39,10 +42,13 @@ import com.rosan.installer.ui.util.KeyEventBlocker
  */
 @Composable
 fun ModuleInstallSheetContent(
+    rootMode: RootMode,
     outputLines: List<String>,
     isFinished: Boolean,
+    onReboot: () -> Unit,
+    onSoftReboot: () -> Unit,
     onClose: () -> Unit,
-    colorScheme: ColorScheme
+    colorScheme: ColorScheme,
 ) {
     KeyEventBlocker {
         it.key == Key.VolumeDown || it.key == Key.VolumeUp
@@ -50,9 +56,13 @@ fun ModuleInstallSheetContent(
     val lazyListState = rememberLazyListState()
 
     // Auto-scroll to the bottom when new lines are added, provided it's not finished yet
-    LaunchedEffect(outputLines.size) {
-        if (!isFinished && outputLines.isNotEmpty()) {
-            lazyListState.animateScrollToItem(index = outputLines.size - 1)
+    LaunchedEffect(outputLines.size, isFinished) {
+        if (outputLines.isNotEmpty()) {
+            if (!isFinished) {
+                lazyListState.animateScrollToItem(index = outputLines.size - 1)
+            } else {
+                lazyListState.scrollToItem(index = outputLines.size - 1)
+            }
         }
     }
 
@@ -62,31 +72,37 @@ fun ModuleInstallSheetContent(
             .padding(horizontal = 16.dp)
             .padding(bottom = 24.dp), // Bottom padding for navigation bar/visual balance
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         // Title
         Text(
-            text = if (isFinished) stringResource(R.string.installer_install_complete)
-            else stringResource(R.string.installer_installing_module),
+            text = if (isFinished) {
+                stringResource(R.string.installer_install_complete)
+            } else {
+                stringResource(R.string.installer_installing_module)
+            },
             style = MaterialTheme.typography.titleLarge,
-            color = colorScheme.onSurface
+            color = colorScheme.onSurface,
         )
 
         // Terminal Log Container
         Card(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 300.dp, max = 500.dp),
+                // Use weight to fill available remaining space without pushing bottom elements out of screen.
+                // fill = false allows it to be smaller than the available space if log content is short.
+                .weight(1f, fill = false)
+                .heightIn(min = 300.dp), // Removed max = 500.dp so weight can fully dictate upper limits
             colors = CardDefaults.cardColors(
-                containerColor = colorScheme.surfaceContainerHigh
+                containerColor = colorScheme.surfaceContainerHigh,
             ),
-            shape = RoundedCornerShape(12.dp)
+            shape = RoundedCornerShape(12.dp),
         ) {
             LazyColumn(
                 state = lazyListState,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(12.dp)
+                    .padding(12.dp),
             ) {
                 items(outputLines) { line ->
                     Text(
@@ -95,7 +111,7 @@ fun ModuleInstallSheetContent(
                         fontSize = 12.sp,
                         lineHeight = 16.sp,
                         // Highlight errors in red (error color), standard text in onSurfaceVariant
-                        color = if (line.startsWith("ERROR:")) colorScheme.error else colorScheme.onSurfaceVariant
+                        color = if (line.startsWith("ERROR:")) colorScheme.error else colorScheme.onSurfaceVariant,
                     )
                 }
             }
@@ -103,23 +119,38 @@ fun ModuleInstallSheetContent(
 
         // Action Button
         if (isFinished) {
-            Button(
-                onClick = onClose,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(stringResource(R.string.close))
+            Column {
+                Button(
+                    onClick = onReboot,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(stringResource(R.string.reboot))
+                }
+                /*if (rootMode == RootMode.KernelSU)
+                    Button(
+                        onClick = onSoftReboot,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(stringResource(R.string.reboot_soft_reboot))
+                    }*/
+                Button(
+                    onClick = onClose,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(stringResource(R.string.close))
+                }
             }
         } else {
             Button(
                 enabled = false, // Disabled while installing
                 onClick = {},
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(16.dp),
                         strokeWidth = 2.dp,
-                        color = colorScheme.onSurface.copy(alpha = 0.38f)
+                        color = colorScheme.onSurface.copy(alpha = 0.38f),
                     )
                     Spacer(modifier = Modifier.width(16.dp))
                     Text(stringResource(R.string.installer_installing))

@@ -1,10 +1,14 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2025-2026 InstallerX Revived contributors
 package com.rosan.installer.ui.page.miuix.widgets
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -13,11 +17,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.SliderDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import kotlin.math.roundToInt
 
 @Composable
 fun MiuixIntNumberPickerWidget(
@@ -27,38 +31,46 @@ fun MiuixIntNumberPickerWidget(
     value: Int,
     startInt: Int,
     endInt: Int,
-    onValueChange: (Int) -> Unit
+    valueSuffix: String = "",
+    subduedValue: Boolean = false,
+    onValueClick: (() -> Unit)? = null,
+    onValueChange: (Int) -> Unit,
 ) {
-    // The main Column now fills width instead of the whole screen, which is more typical for a settings item.
-    Column(modifier = Modifier.fillMaxWidth()) {
+    // Apply padding to the parent container for uniform spacing on all sides.
+    // Use verticalArrangement to define a consistent gap between the text and the slider.
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            // This Box contains the title and description text.
+            // Container for title and optional description
             Box(modifier = Modifier.weight(1f)) {
                 Column {
                     Text(
                         text = title,
                         color = MiuixTheme.colorScheme.onSurface,
-                        style = MaterialTheme.typography.titleMedium
+                        style = MaterialTheme.typography.titleMedium,
                     )
                     description?.let {
                         Text(
                             text = it,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary, // Use a slightly different color for description
-                            style = MaterialTheme.typography.bodyMedium
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            style = MaterialTheme.typography.bodyMedium,
                         )
                     }
                 }
             }
         }
+
         Row(
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
             val steps = (endInt - startInt - 1).coerceAtLeast(0)
 
@@ -69,14 +81,34 @@ fun MiuixIntNumberPickerWidget(
                 enabled = enabled,
                 valueRange = startInt.toFloat()..endInt.toFloat(),
                 steps = steps,
-                hapticEffect = SliderDefaults.SliderHapticEffect.Step
+                hapticEffect = SliderDefaults.SliderHapticEffect.Step,
             )
+
             Spacer(modifier = Modifier.width(16.dp))
-            // The current integer value is displayed next to the slider.
+
+            val valueModifier = Modifier
+                .defaultMinSize(minWidth = 36.dp)
+                .then(
+                    if (onValueClick != null) {
+                        Modifier.clickable(onClick = onValueClick)
+                    } else {
+                        Modifier
+                    },
+                )
+                .padding(horizontal = 4.dp, vertical = 8.dp)
             Text(
-                text = value.toString(),
-                style = MiuixTheme.textStyles.button,
-                color = MiuixTheme.colorScheme.primary
+                text = "$value$valueSuffix",
+                modifier = valueModifier,
+                style = if (subduedValue) {
+                    MaterialTheme.typography.bodyMedium
+                } else {
+                    MiuixTheme.textStyles.button
+                },
+                color = if (subduedValue) {
+                    MiuixTheme.colorScheme.onSurfaceVariantSummary
+                } else {
+                    MiuixTheme.colorScheme.primary
+                },
             )
         }
     }

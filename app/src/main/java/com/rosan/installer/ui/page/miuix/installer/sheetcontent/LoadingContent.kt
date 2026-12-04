@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2025-2026 InstallerX Revived contributors
 package com.rosan.installer.ui.page.miuix.installer.sheetcontent
 
 import androidx.compose.foundation.layout.Box
@@ -20,12 +22,16 @@ fun LoadingContent(statusText: String) {
         modifier = Modifier
             .fillMaxWidth()
             .fillMaxHeight(0.5f),
-        contentAlignment = Alignment.Center
+        contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             InfiniteProgressIndicator()
             Spacer(modifier = Modifier.height(16.dp))
-            Text(statusText, style = MiuixTheme.textStyles.body1)
+            Text(
+                text = statusText,
+                color = MiuixTheme.colorScheme.onSurface,
+                style = MiuixTheme.textStyles.body1,
+            )
         }
     }
 }

@@ -13,10 +13,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Checkbox
+import top.yukonga.miuix.kmp.basic.CheckboxDefaults
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -28,7 +30,7 @@ fun MiuixSwitchWidget(
     description: String? = null,
     enabled: Boolean = true,
     checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
+    onCheckedChange: (Boolean) -> Unit,
 ) {
     val toggleAction = {
         if (enabled) {
@@ -41,13 +43,13 @@ fun MiuixSwitchWidget(
         summary = description,
         enabled = enabled,
         onClick = toggleAction,
-        rightActions = {
+        endActions = {
             Switch(
                 checked = checked,
                 onCheckedChange = onCheckedChange,
-                enabled = enabled
+                enabled = enabled,
             )
-        }
+        },
     )
 }
 
@@ -82,13 +84,17 @@ fun MiuixCheckboxWidget(
         summary = description,
         enabled = enabled,
         onClick = toggleAction,
-        rightActions = {
+        endActions = {
             Checkbox(
-                checked = checked,
-                onCheckedChange = onCheckedChange,
-                enabled = enabled
+                state = ToggleableState(value = checked),
+                onClick = run {
+                    { onCheckedChange(!checked) }
+                },
+                modifier = Modifier,
+                colors = CheckboxDefaults.checkboxColors(),
+                enabled = enabled,
             )
-        }
+        },
     )
 }
 
@@ -121,26 +127,26 @@ fun MiuixMultiApkCheckboxWidget(
             .clickable(
                 enabled = enabled,
                 onClick = toggleAction,
-                role = Role.Checkbox
+                role = Role.Checkbox,
             )
             .padding(
                 start = horizontalPadding,
                 end = horizontalPadding,
                 top = verticalPadding,
-                bottom = verticalPadding
+                bottom = verticalPadding,
             ),
-        verticalAlignment = Alignment.CenterVertically
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(textSpacing)
+            verticalArrangement = Arrangement.spacedBy(textSpacing),
         ) {
             Text(
                 text = title,
                 style = MiuixTheme.textStyles.subtitle,
                 color = MiuixTheme.colorScheme.onSurface.copy(alpha = contentAlpha),
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
             )
             summary?.let {
                 Text(
@@ -148,18 +154,20 @@ fun MiuixMultiApkCheckboxWidget(
                     style = MiuixTheme.textStyles.subtitle,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
 
         Box(
-            modifier = Modifier.padding(start = textToCheckboxPadding)
+            modifier = Modifier.padding(start = textToCheckboxPadding),
         ) {
             Checkbox(
-                checked = checked,
-                onCheckedChange = onCheckedChange,
-                enabled = enabled
+                state = ToggleableState(value = checked),
+                onClick = run { { onCheckedChange(!checked) } },
+                modifier = Modifier,
+                colors = CheckboxDefaults.checkboxColors(),
+                enabled = enabled,
             )
         }
     }

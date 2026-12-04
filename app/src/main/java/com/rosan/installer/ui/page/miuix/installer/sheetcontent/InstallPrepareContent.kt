@@ -1,5 +1,8 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2025-2026 InstallerX Revived contributors
 package com.rosan.installer.ui.page.miuix.installer.sheetcontent
 
+import android.content.ClipData
 import android.os.Build
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
@@ -7,10 +10,10 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,62 +22,82 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.SubcomposeLayout
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.toClipEntry
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.rosan.installer.R
-import com.rosan.installer.build.RsConfig
-import com.rosan.installer.build.model.entity.Manufacturer
-import com.rosan.installer.data.app.model.entity.AppEntity
-import com.rosan.installer.data.app.model.entity.DataType
-import com.rosan.installer.data.app.model.entity.InstalledAppInfo
-import com.rosan.installer.data.app.model.entity.SignatureMatchStatus
-import com.rosan.installer.data.installer.repo.InstallerRepo
-import com.rosan.installer.data.settings.model.room.entity.ConfigEntity
+import com.rosan.installer.core.device.model.Manufacturer
+import com.rosan.installer.core.env.DeviceConfig
+import com.rosan.installer.domain.device.provider.DeviceCapabilityProvider
+import com.rosan.installer.domain.engine.model.install.sourcePath
+import com.rosan.installer.domain.engine.model.packageinfo.AppEntity
+import com.rosan.installer.domain.engine.model.packageinfo.InstalledAppInfo
+import com.rosan.installer.domain.engine.model.packageinfo.sortedBest
+import com.rosan.installer.domain.engine.model.source.DataType
+import com.rosan.installer.domain.engine.usecase.AnalyzeInstallStateUseCase
+import com.rosan.installer.domain.settings.model.config.Authorizer
 import com.rosan.installer.ui.icons.AppIcons
 import com.rosan.installer.ui.page.main.installer.InstallerViewAction
 import com.rosan.installer.ui.page.main.installer.InstallerViewModel
+import com.rosan.installer.ui.page.main.installer.mapper.InstallNoticeResources
+import com.rosan.installer.ui.page.main.installer.mapper.InstallStateUiMapper
+import com.rosan.installer.ui.page.miuix.installer.components.AdaptiveInfoRow
+import com.rosan.installer.ui.page.miuix.installer.components.AppInfoSlot
+import com.rosan.installer.ui.page.miuix.installer.components.AppInfoState
+import com.rosan.installer.ui.page.miuix.widgets.MiuixInfoChipGroup
 import com.rosan.installer.ui.page.miuix.widgets.MiuixInstallerTipCard
 import com.rosan.installer.ui.page.miuix.widgets.MiuixNavigationItemWidget
-import com.rosan.installer.ui.theme.miuixSheetCardColorDark
+import com.rosan.installer.ui.theme.miuixSheetCardColors
 import com.rosan.installer.ui.util.formatSize
 import com.rosan.installer.ui.util.isGestureNavigation
+import com.rosan.installer.util.toast
+import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import org.koin.compose.koinInject
+import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardColors
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.MiuixTheme.isDynamicColor
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun InstallPrepareContent(
-    colorScheme: ColorScheme,
-    isDarkMode: Boolean,
-    installer: InstallerRepo,
     viewModel: InstallerViewModel,
     appInfo: AppInfoState,
     onCancel: () -> Unit,
-    onInstall: () -> Unit
+    onInstall: () -> Unit,
+    onLongInstall: (() -> Unit)?,
 ) {
-    val currentPackageName by viewModel.currentPackageName.collectAsState()
-    val currentPackage = installer.analysisResults.find { it.packageName == currentPackageName }
-    val settings = viewModel.viewSettings
+    val context = LocalContext.current
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val config = uiState.config
+    val currentPackageName = uiState.currentPackageName
+    val currentPackage = uiState.analysisResults.find { it.packageName == currentPackageName }
+    val settings = uiState.viewSettings
 
     var isExpanded by remember { mutableStateOf(false) }
 
@@ -94,92 +117,268 @@ fun InstallPrepareContent(
         .map { it.app }
         .filterIsInstance<AppEntity.BaseEntity>()
         .firstOrNull()
-    val primaryEntity = appInfo.primaryEntity
+    val allAvailableApps = currentPackage.appEntities.map { it.app }
+    val primaryEntity = selectedEntities.filterIsInstance<AppEntity.BaseEntity>().firstOrNull()
+        ?: selectedEntities.filterIsInstance<AppEntity.ModuleEntity>().firstOrNull()
+        ?: selectedEntities.filterIsInstance<AppEntity.SplitEntity>().firstOrNull()
+        ?: selectedEntities.firstOrNull()
+        ?: allAvailableApps.sortedBest().firstOrNull()
     if (primaryEntity == null) {
         LoadingContent(statusText = "No main app entity found")
         return
     }
 
     val entityToInstall = allEntities.filterIsInstance<AppEntity.BaseEntity>().firstOrNull()
+    val containerType = primaryEntity.sourceType
     val totalSelectedSize = allEntities.sumOf { it.size }
 
+    val isModuleSelected = selectedEntities.any { it is AppEntity.ModuleEntity }
     val isPureSplit = primaryEntity is AppEntity.SplitEntity
     val isBundleSplitUpdate = primaryEntity is AppEntity.BaseEntity &&
-            entityToInstall == null &&
-            selectedEntities.isNotEmpty()
+        entityToInstall == null &&
+        selectedEntities.isNotEmpty() &&
+        !isModuleSelected
     val isSplitUpdateMode = (isBundleSplitUpdate || isPureSplit) && currentPackage.installedAppInfo != null
 
+    val primaryColor = MiuixTheme.colorScheme.primary
     val errorColor = MaterialTheme.colorScheme.error
-    val tertiaryColor = MiuixTheme.colorScheme.primary
 
+    val tagDowngrade = stringResource(R.string.tag_downgrade)
     val downgradeWarning = stringResource(R.string.installer_prepare_type_downgrade)
+    val tagSignature = stringResource(R.string.tag_signature)
+    val tagSignatureMatch = stringResource(R.string.tag_signature_match)
+    val tagSignatureRotation = stringResource(R.string.tag_signature_rotation)
+    val tagSignatureRotationUnconfirmed = stringResource(R.string.tag_signature_rotation_unconfirmed)
+    val tagAospSignature = stringResource(R.string.tag_aosp_signature)
+    val textAospSignature = stringResource(R.string.installer_prepare_aosp_signature)
+    val sigNewInstall = stringResource(R.string.installer_prepare_signature_new_install)
+    val sigMatch = stringResource(R.string.installer_prepare_signature_match)
+    val sigRotationCompatible = stringResource(R.string.installer_prepare_signature_rotation_compatible)
+    val sigCandidateRotationUnconfirmed =
+        stringResource(R.string.installer_prepare_signature_candidate_rotation_unconfirmed)
     val sigMismatchWarning = stringResource(R.string.installer_prepare_signature_mismatch)
     val sigUnknownWarning = stringResource(R.string.installer_prepare_signature_unknown)
+    val sigAnalysisIssue = stringResource(R.string.installer_prepare_signature_analysis_issue)
+    val sigSigningBlockNotInstalled =
+        stringResource(R.string.installer_prepare_signature_signing_block_not_installed)
+    val sigSigningBlockMatch = stringResource(R.string.installer_prepare_signature_signing_block_match)
+    val sigSigningBlockUnknown = stringResource(R.string.installer_prepare_signature_signing_block_unknown)
+    val labelPendingSignature = stringResource(R.string.installer_signature_pending_package)
+    val labelInstalledSignature = stringResource(R.string.installer_signature_installed_package)
+    val labelSignatureAnalysisIssues = stringResource(R.string.installer_signature_analysis_issues)
+    val labelSignatureVerificationFailedFiles = stringResource(R.string.installer_signature_verification_failed_files)
+    val labelSignatureSplitMismatchFiles = stringResource(R.string.installer_signature_split_mismatch_files)
+    val labelSignatureDuplicateSplitNames = stringResource(R.string.installer_signature_duplicate_split_names)
+    val labelSignatureSchemes = stringResource(R.string.installer_signature_schemes)
+    val labelSignatureDeclaredSchemes = stringResource(R.string.installer_signature_declared_schemes)
+    val labelSignatureCertificate = stringResource(R.string.installer_signature_certificate)
+    val labelSignatureCurrentCertificate = stringResource(R.string.installer_signature_current_certificate)
+    val labelSignatureCertificateLineage = stringResource(R.string.installer_signature_certificate_lineage)
+    val labelSignatureLineageCertificate = stringResource(R.string.installer_signature_lineage_certificate)
+    val labelSignatureCurrentMarker = stringResource(R.string.installer_signature_current_marker)
+    val labelSignatureSha256 = stringResource(R.string.installer_signature_sha256)
+    val labelSignatureSourceStampSha256 = stringResource(R.string.installer_signature_source_stamp_sha256)
+    val labelSignatureSourceStamp = stringResource(R.string.installer_signature_source_stamp)
+    val labelSignatureSourceStampStatus = stringResource(R.string.installer_signature_source_stamp_status)
+    val textSourceStampUnverified = stringResource(R.string.installer_signature_source_stamp_unverified)
+    val textSourceStampVerified = stringResource(R.string.installer_signature_source_stamp_verified)
+    val textSourceStampFailed = stringResource(R.string.installer_signature_source_stamp_failed)
+    val textSourceStampCertificateMismatch = stringResource(R.string.installer_signature_source_stamp_certificate_mismatch)
+    val textSourceStampVerificationError = stringResource(R.string.installer_signature_source_stamp_verification_error)
+    val labelSignatureSourceStampTimestamp = stringResource(R.string.installer_signature_source_stamp_timestamp)
+    val labelSignatureSourceStampCertificate = stringResource(R.string.installer_signature_source_stamp_certificate)
+    val labelSignatureSourceStampLineage = stringResource(R.string.installer_signature_source_stamp_lineage)
+    val labelSignatureInformation = stringResource(R.string.installer_signature_information)
+    val labelSignatureSha1 = stringResource(R.string.installer_signature_sha1)
+    val labelSignatureSubject = stringResource(R.string.installer_signature_subject)
+    val labelSignatureIssuer = stringResource(R.string.installer_signature_issuer)
+    val labelSignatureValidFrom = stringResource(R.string.installer_signature_valid_from)
+    val labelSignatureValidUntil = stringResource(R.string.installer_signature_valid_until)
+    val labelSignaturePublicKeyAlgorithm = stringResource(R.string.installer_signature_public_key_algorithm)
+    val labelSignatureAlgorithm = stringResource(R.string.installer_signature_algorithm)
+    val labelSignatureWarnings = stringResource(R.string.installer_signature_warnings)
+    val labelSignatureErrors = stringResource(R.string.installer_signature_errors)
+    val labelSignatureNoCertificates = stringResource(R.string.installer_signature_no_certificates)
+    val tagSdk = stringResource(R.string.tag_sdk)
     val sdkIncompatibleWarning = stringResource(R.string.installer_prepare_sdk_incompatible)
-    val (warningMessages, buttonTextId) = remember(currentPackage, entityToInstall) {
-        val oldInfo = currentPackage.installedAppInfo
-        val signatureStatus = currentPackage.signatureMatchStatus
-        val warnings = mutableListOf<Pair<String, Color>>()
-        var finalButtonTextId = R.string.install
-        if (entityToInstall != null) {
-            if (oldInfo == null) {
-                finalButtonTextId = R.string.install
-            } else {
-                when {
-                    entityToInstall.versionCode > oldInfo.versionCode -> finalButtonTextId = R.string.upgrade
-                    entityToInstall.versionCode < oldInfo.versionCode -> {
-                        warnings.add(downgradeWarning to errorColor)
-                        finalButtonTextId = R.string.install_anyway
-                    }
+    val tagOplusOsdk = stringResource(R.string.tag_oplus_osdk)
+    val oplusOsdkIncompatibleWarning = stringResource(R.string.installer_prepare_oplus_osdk_incompatible)
+    val tagArch32 = stringResource(R.string.tag_arch_32)
+    val textArch32 = stringResource(R.string.installer_prepare_arch_32_notice)
+    val tagEmulated = stringResource(R.string.tag_arch_emulated)
+    val textArchMismatch = stringResource(R.string.installer_prepare_arch_mismatch_notice)
+    val tagIdentical = stringResource(R.string.tag_identical)
+    val textIdentical = stringResource(R.string.installer_prepare_identical_notice)
+    val tagXposed = stringResource(R.string.tag_xposed)
+    val labelXposedMinApi = stringResource(R.string.installer_xposed_min_api)
+    val labelXposedTargetApi = stringResource(R.string.installer_xposed_target_api)
 
-                    oldInfo.isArchived -> finalButtonTextId = R.string.unarchive
-                    else -> finalButtonTextId = R.string.reinstall
-                }
-            }
-        }
-        if (!isSplitUpdateMode && (primaryEntity.sourceType == DataType.APK || primaryEntity.sourceType == DataType.APKS))
-            when (signatureStatus) {
-                SignatureMatchStatus.MISMATCH -> {
-                    warnings.add(0, sigMismatchWarning to errorColor)
-                    finalButtonTextId = R.string.install_anyway
-                }
+    val labelSignatureHybridClassical = stringResource(R.string.installer_signature_hybrid_classical)
+    val labelSignatureHybridPqc = stringResource(R.string.installer_signature_hybrid_pqc)
 
-                SignatureMatchStatus.UNKNOWN_ERROR -> {
-                    warnings.add(0, sigUnknownWarning to tertiaryColor)
-                }
-
-                else -> {}
-            }
-        val newMinSdk = entityToInstall?.minSdk?.toIntOrNull()
-        if (newMinSdk != null && newMinSdk > Build.VERSION.SDK_INT) {
-            warnings.add(0, sdkIncompatibleWarning to errorColor)
-        }
-        Pair(warnings, finalButtonTextId)
+    val installResources = remember(errorColor, primaryColor, tagAospSignature, textAospSignature) {
+        InstallNoticeResources(
+            tagDowngrade = tagDowngrade,
+            textDowngrade = downgradeWarning,
+            tagSignature = tagSignature,
+            tagSignatureMatch = tagSignatureMatch,
+            tagSignatureRotation = tagSignatureRotation,
+            tagSignatureRotationUnconfirmed = tagSignatureRotationUnconfirmed,
+            tagAospSignature = tagAospSignature,
+            textAospSignature = textAospSignature,
+            textSigNewInstall = sigNewInstall,
+            textSigMatch = sigMatch,
+            textSigRotationCompatible = sigRotationCompatible,
+            textSigCandidateRotationUnconfirmed = sigCandidateRotationUnconfirmed,
+            textSigMismatch = sigMismatchWarning,
+            textSigUnknown = sigUnknownWarning,
+            textSigAnalysisIssue = sigAnalysisIssue,
+            textSigSigningBlockNotInstalled = sigSigningBlockNotInstalled,
+            textSigSigningBlockMatch = sigSigningBlockMatch,
+            textSigSigningBlockUnknown = sigSigningBlockUnknown,
+            labelPendingSignature = labelPendingSignature,
+            labelInstalledSignature = labelInstalledSignature,
+            labelSignatureAnalysisIssues = labelSignatureAnalysisIssues,
+            labelSignatureVerificationFailedFiles = labelSignatureVerificationFailedFiles,
+            labelSignatureSplitMismatchFiles = labelSignatureSplitMismatchFiles,
+            labelSignatureDuplicateSplitNames = labelSignatureDuplicateSplitNames,
+            labelSignatureSchemes = labelSignatureSchemes,
+            labelSignatureDeclaredSchemes = labelSignatureDeclaredSchemes,
+            labelSignatureCertificate = labelSignatureCertificate,
+            labelSignatureCurrentCertificate = labelSignatureCurrentCertificate,
+            labelSignatureCertificateLineage = labelSignatureCertificateLineage,
+            labelSignatureLineageCertificate = labelSignatureLineageCertificate,
+            labelSignatureCurrentMarker = labelSignatureCurrentMarker,
+            labelSignatureHybridClassical = labelSignatureHybridClassical,
+            labelSignatureHybridPqc = labelSignatureHybridPqc,
+            labelSignatureSha256 = labelSignatureSha256,
+            labelSignatureSourceStampSha256 = labelSignatureSourceStampSha256,
+            labelSignatureSourceStamp = labelSignatureSourceStamp,
+            labelSignatureSourceStampStatus = labelSignatureSourceStampStatus,
+            textSourceStampUnverified = textSourceStampUnverified,
+            textSourceStampVerified = textSourceStampVerified,
+            textSourceStampFailed = textSourceStampFailed,
+            textSourceStampCertificateMismatch = textSourceStampCertificateMismatch,
+            textSourceStampVerificationError = textSourceStampVerificationError,
+            labelSignatureSourceStampTimestamp = labelSignatureSourceStampTimestamp,
+            labelSignatureSourceStampCertificate = labelSignatureSourceStampCertificate,
+            labelSignatureSourceStampLineage = labelSignatureSourceStampLineage,
+            labelSignatureInformation = labelSignatureInformation,
+            labelSignatureSha1 = labelSignatureSha1,
+            labelSignatureSubject = labelSignatureSubject,
+            labelSignatureIssuer = labelSignatureIssuer,
+            labelSignatureValidFrom = labelSignatureValidFrom,
+            labelSignatureValidUntil = labelSignatureValidUntil,
+            labelSignaturePublicKeyAlgorithm = labelSignaturePublicKeyAlgorithm,
+            labelSignatureAlgorithm = labelSignatureAlgorithm,
+            labelSignatureWarnings = labelSignatureWarnings,
+            labelSignatureErrors = labelSignatureErrors,
+            labelSignatureNoCertificates = labelSignatureNoCertificates,
+            tagSdk = tagSdk,
+            textSdkIncompatible = sdkIncompatibleWarning,
+            tagOplusOsdk = tagOplusOsdk,
+            textOplusOsdkIncompatible = oplusOsdkIncompatibleWarning,
+            tagArch32 = tagArch32,
+            textArch32 = textArch32,
+            tagEmulated = tagEmulated,
+            textArchMismatchFormat = textArchMismatch,
+            tagIdentical = tagIdentical,
+            textIdentical = textIdentical,
+            tagXposed = tagXposed,
+            labelXposedMinApi = labelXposedMinApi,
+            labelXposedTargetApi = labelXposedTargetApi,
+            errorColor = errorColor,
+            tertiaryColor = primaryColor,
+            primaryColor = primaryColor,
+        )
     }
 
-    LazyColumn(
-        horizontalAlignment = Alignment.CenterHorizontally
+    // Inject the pure domain use case
+    val analyzeInstallStateUseCase = koinInject<AnalyzeInstallStateUseCase>()
+    val deviceCapabilityProvider = koinInject<DeviceCapabilityProvider>()
+    val checkOplusOsdk = settings.showOPPOSpecial &&
+        (
+            DeviceConfig.currentManufacturer == Manufacturer.OPPO ||
+                DeviceConfig.currentManufacturer == Manufacturer.ONEPLUS
+            )
+    val deviceOplusOsdkVersion = if (checkOplusOsdk) deviceCapabilityProvider.oplusOSdkVersion else null
+
+    // Instantiate the UI mapper with the required Compose resources
+    val installStateUiMapper = remember(installResources) {
+        InstallStateUiMapper(installResources)
+    }
+
+    // Execute domain logic and map to UI state within the remember block
+    val checkAppSignature = settings.checkAppSignature
+    val installStateResult = remember(
+        currentPackage,
+        entityToInstall,
+        isSplitUpdateMode,
+        containerType,
+        checkAppSignature,
+        settings.showSignatureInfoOnMatch,
+        settings.showSignatureDetails,
+        settings.detectXposedModule,
+        checkOplusOsdk,
+        deviceOplusOsdkVersion,
+        installStateUiMapper,
     ) {
-        item { AppInfoSlot(appInfo = appInfo) }
+        // 1. Get pure domain state
+        val domainState = analyzeInstallStateUseCase(
+            currentPackage = currentPackage,
+            entityToInstall = entityToInstall,
+            primaryEntity = primaryEntity,
+            isSplitUpdateMode = isSplitUpdateMode,
+            containerType = containerType,
+            systemArch = DeviceConfig.currentArchitecture,
+            systemSdkInt = Build.VERSION.SDK_INT,
+            checkOplusOsdk = checkOplusOsdk,
+            deviceOplusOsdkVersion = deviceOplusOsdkVersion,
+            checkAppSignature = checkAppSignature,
+            showSignatureInfoOnMatch = settings.showSignatureInfoOnMatch,
+            showSignatureDetails = settings.showSignatureDetails,
+            detectXposedModule = settings.detectXposedModule,
+        )
 
-        item { Spacer(modifier = Modifier.height(16.dp)) }
+        // 2. Map to UI state
+        installStateUiMapper.mapToUiState(domainState)
+    }
+    val notices = installStateResult.notices
+    val buttonTextId = installStateResult.buttonTextId
 
-        item { MiuixWarningTextBlock(warnings = warningMessages) }
-
+    LazyColumn(
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        item {
+            AppInfoSlot(
+                appInfo = appInfo,
+                onIconClick = if (settings.labTapIconToShare) {
+                    {
+                        // Trigger the share action using the already resolved primaryEntity
+                        viewModel.dispatch(InstallerViewAction.ShareApp(primaryEntity))
+                    }
+                } else {
+                    null
+                },
+            )
+        }
+        item { Spacer(modifier = Modifier.height(4.dp)) }
+        item {
+            MiuixInfoChipGroup(
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
+                notices = notices,
+            )
+        }
         item {
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(vertical = 6.dp),
-                colors = CardColors(
-                    color = if (isDynamicColor) colorScheme.surfaceContainer else
-                        if (isDarkMode) miuixSheetCardColorDark else Color.White,
-                    contentColor = MiuixTheme.colorScheme.onSurface
-                )
+                colors = miuixSheetCardColors(),
             ) {
                 Column(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     when (primaryEntity) {
                         is AppEntity.BaseEntity -> {
@@ -187,22 +386,26 @@ fun InstallPrepareContent(
                                 labelResId = R.string.installer_version_name_label,
                                 newValue = primaryEntity.versionName,
                                 oldValue = currentPackage.installedAppInfo?.versionName,
-                                isArchived = currentPackage.installedAppInfo?.isArchived ?: false
+                                isUninstalled = currentPackage.installedAppInfo?.isUninstalled ?: false,
+                                isArchived = currentPackage.installedAppInfo?.isArchived ?: false,
+                                hideIdenticalComparison = settings.hideIdenticalComparisons,
                             )
                             AdaptiveInfoRow(
                                 labelResId = R.string.installer_version_code_label,
                                 newValue = primaryEntity.versionCode.toString(),
                                 oldValue = currentPackage.installedAppInfo?.versionCode?.toString(),
-                                isDowngrade = if (currentPackage.installedAppInfo != null) primaryEntity.versionCode < currentPackage.installedAppInfo.versionCode else false,
-                                isArchived = currentPackage.installedAppInfo?.isArchived ?: false
+                                isUninstalled = currentPackage.installedAppInfo?.isUninstalled ?: false,
+                                isArchived = currentPackage.installedAppInfo?.isArchived ?: false,
+                                hideIdenticalComparison = settings.hideIdenticalComparisons,
                             )
                             SDKComparison(
                                 entityToInstall = primaryEntity,
                                 preInstallAppInfo = currentPackage.installedAppInfo,
-                                installer = installer
+                                displaySDK = config.displaySdk,
+                                hideIdenticalComparison = settings.hideIdenticalComparisons,
                             )
 
-                            AnimatedVisibility(visible = installer.config.displaySize && primaryEntity.size > 0) {
+                            AnimatedVisibility(visible = config.displaySize && primaryEntity.size > 0) {
                                 val oldSize = currentPackage.installedAppInfo?.packageSize ?: 0L
                                 val oldSizeStr = if (oldSize > 0 && !isSplitUpdateMode) oldSize.formatSize() else null
                                 val newSizeStr = totalSelectedSize.formatSize()
@@ -211,46 +414,57 @@ fun InstallPrepareContent(
                                     labelResId = R.string.installer_package_size_label,
                                     newValue = newSizeStr,
                                     oldValue = oldSizeStr,
-                                    isArchived = false
+                                    hideIdenticalComparison = settings.hideIdenticalComparisons,
                                 )
                             }
 
-                            if (RsConfig.currentManufacturer == Manufacturer.OPPO || RsConfig.currentManufacturer == Manufacturer.ONEPLUS) {
-                                AnimatedVisibility(visible = settings.showOPPOSpecial && primaryEntity.sourceType == DataType.APK) {
-                                    primaryEntity.minOsdkVersion?.let {
-                                        AdaptiveInfoRow(
-                                            labelResId = R.string.installer_package_minOsdkVersion_label,
-                                            newValue = it,
-                                            oldValue = null,
-                                            isArchived = false
-                                        )
-                                    }
+                            val isOppoOrOnePlus = DeviceConfig.currentManufacturer == Manufacturer.OPPO ||
+                                DeviceConfig.currentManufacturer == Manufacturer.ONEPLUS
+                            val shouldShowOppoRow = isOppoOrOnePlus &&
+                                settings.showOPPOSpecial &&
+                                primaryEntity.sourceType == DataType.APK &&
+                                primaryEntity.minOsdkVersion != null
+
+                            AnimatedVisibility(visible = shouldShowOppoRow) {
+                                // At this point, minOsdkVersion is guaranteed to be non-null
+                                primaryEntity.minOsdkVersion?.let { version ->
+                                    AdaptiveInfoRow(
+                                        labelResId = R.string.installer_package_minOsdkVersion_label,
+                                        newValue = version,
+                                        oldValue = null,
+                                    )
                                 }
                             }
                         }
 
                         is AppEntity.ModuleEntity -> {
+                            val installedModuleInfo = currentPackage.installedModuleInfo
                             AdaptiveInfoRow(
                                 labelResId = R.string.installer_version_name_label,
                                 newValue = primaryEntity.version,
-                                oldValue = null,
-                                isArchived = false
+                                oldValue = installedModuleInfo?.version,
+                                hideIdenticalComparison = settings.hideIdenticalComparisons,
                             )
                             AdaptiveInfoRow(
                                 labelResId = R.string.installer_version_code_label,
                                 newValue = primaryEntity.versionCode.toString(),
-                                oldValue = null,
-                                isArchived = false
+                                oldValue = installedModuleInfo?.versionCode?.toString(),
+                                hideIdenticalComparison = settings.hideIdenticalComparisons,
                             )
-                            AnimatedVisibility(visible = installer.config.displaySdk) {
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    AdaptiveInfoRow(
-                                        labelResId = R.string.installer_module_author_label,
-                                        newValue = primaryEntity.author,
-                                        oldValue = null,
-                                        isArchived = false
-                                    )
-                                }
+                            AnimatedVisibility(visible = config.displaySdk) {
+                                AdaptiveInfoRow(
+                                    labelResId = R.string.installer_module_author_label,
+                                    newValue = primaryEntity.author,
+                                    oldValue = null,
+                                )
+                            }
+                            AnimatedVisibility(visible = config.displaySize) {
+                                val newSizeStr = totalSelectedSize.formatSize()
+                                AdaptiveInfoRow(
+                                    labelResId = R.string.installer_package_size_label,
+                                    newValue = newSizeStr,
+                                    oldValue = null,
+                                )
                             }
                         }
 
@@ -260,24 +474,23 @@ fun InstallPrepareContent(
                                 labelResId = R.string.installer_split_name_label,
                                 newValue = primaryEntity.splitName,
                                 oldValue = null,
-                                isArchived = false
                             )
 
                             // SDK Comparison (If splits define min/target SDK)
                             SDKComparison(
                                 entityToInstall = primaryEntity,
                                 preInstallAppInfo = currentPackage.installedAppInfo,
-                                installer = installer
+                                displaySDK = config.displaySdk,
+                                hideIdenticalComparison = settings.hideIdenticalComparisons,
                             )
 
                             // Size
-                            AnimatedVisibility(visible = installer.config.displaySize) {
+                            AnimatedVisibility(visible = config.displaySize) {
                                 val newSizeStr = totalSelectedSize.formatSize()
                                 AdaptiveInfoRow(
                                     labelResId = R.string.installer_package_size_label,
                                     newValue = newSizeStr,
                                     oldValue = null, // Don't compare with full app size, meaningless
-                                    isArchived = false
                                 )
                             }
                         }
@@ -292,63 +505,59 @@ fun InstallPrepareContent(
             AnimatedVisibility(
                 visible = (rawBaseEntity != null) && isExpanded,
                 enter = fadeIn() + expandVertically(),
-                exit = fadeOut() + shrinkVertically()
+                exit = fadeOut() + shrinkVertically(),
             ) {
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(vertical = 8.dp),
-                    colors = CardColors(
-                        color = if (isDynamicColor) colorScheme.surfaceContainer else
-                            if (isDarkMode) miuixSheetCardColorDark else Color.White,
-                        contentColor = MiuixTheme.colorScheme.onSurface
-                    )
+                    colors = miuixSheetCardColors(),
                 ) {
-                    Column {
-                        // Permissions List
-                        if (rawBaseEntity?.permissions?.isNotEmpty() == true)
-                            MiuixNavigationItemWidget(
-                                title = stringResource(R.string.permission_list),
-                                description = stringResource(R.string.permission_list_desc),
-                                insideMargin = PaddingValues(12.dp),
-                                onClick = { viewModel.dispatch(InstallerViewAction.ShowMiuixPermissionList) },
-                            )
-
-                        // Install Options
-                        if (installer.config.authorizer != ConfigEntity.Authorizer.Dhizuku &&
-                            installer.config.authorizer != ConfigEntity.Authorizer.None
+                    // Permissions List
+                    if (rawBaseEntity?.permissions?.isNotEmpty() == true) {
+                        MiuixNavigationItemWidget(
+                            title = stringResource(R.string.permission_list),
+                            description = stringResource(R.string.permission_list_desc),
+                            // insideMargin = PaddingValues(12.dp),
+                            onClick = { viewModel.dispatch(InstallerViewAction.ShowMiuixPermissionList) },
                         )
-                            MiuixNavigationItemWidget(
-                                title = stringResource(R.string.config_label_install_options),
-                                description = stringResource(R.string.config_label_install_options_desc),
-                                insideMargin = PaddingValues(12.dp),
-                                onClick = { viewModel.dispatch(InstallerViewAction.InstallExtendedMenu) }
-                            )
+                    }
 
-                        // Select Splits
-                        val hasSplits = currentPackage.appEntities.size > 1
-                        if (hasSplits) {
-                            MiuixNavigationItemWidget(
-                                title = stringResource(R.string.installer_select_split),
-                                description = stringResource(R.string.installer_select_split_desc),
-                                insideMargin = PaddingValues(12.dp),
-                                onClick = { viewModel.dispatch(InstallerViewAction.InstallChoice) },
-                            )
-                        }
+                    // Install Options
+                    if (config.authorizer != Authorizer.Dhizuku &&
+                        config.authorizer != Authorizer.None
+                    ) {
+                        MiuixNavigationItemWidget(
+                            title = stringResource(R.string.config_label_install_options),
+                            description = stringResource(R.string.config_label_install_options_desc),
+                            // insideMargin = PaddingValues(12.dp),
+                            onClick = { viewModel.dispatch(InstallerViewAction.InstallExtendedMenu) },
+                        )
+                    }
+
+                    // Select Splits
+                    val hasSplits = currentPackage.appEntities.size > 1
+                    if (hasSplits) {
+                        MiuixNavigationItemWidget(
+                            title = stringResource(R.string.installer_select_split),
+                            description = stringResource(R.string.installer_select_split_desc),
+                            // insideMargin = PaddingValues(12.dp),
+                            onClick = { viewModel.dispatch(InstallerViewAction.InstallChoice) },
+                        )
                     }
                 }
             }
         }
 
         val isInvalidSplitInstall = currentPackage.installedAppInfo == null &&
-                entityToInstall == null &&
-                selectedEntities.any { it is AppEntity.SplitEntity }
+            entityToInstall == null &&
+            selectedEntities.any { it is AppEntity.SplitEntity }
 
         item {
             AnimatedVisibility(
                 visible = isInvalidSplitInstall,
                 enter = fadeIn() + expandVertically(),
-                exit = fadeOut() + shrinkVertically()
+                exit = fadeOut() + shrinkVertically(),
             ) {
                 MiuixInstallerTipCard(text = stringResource(R.string.installer_splits_invalid_tip))
             }
@@ -358,7 +567,7 @@ fun InstallPrepareContent(
             AnimatedVisibility(
                 visible = isSplitUpdateMode,
                 enter = fadeIn() + expandVertically(),
-                exit = fadeOut() + shrinkVertically()
+                exit = fadeOut() + shrinkVertically(),
             ) {
                 MiuixInstallerTipCard(text = stringResource(R.string.installer_splits_only_tip))
             }
@@ -367,12 +576,70 @@ fun InstallPrepareContent(
         item {
             AnimatedVisibility(
                 visible = (primaryEntity is AppEntity.ModuleEntity) &&
-                        primaryEntity.description.isNotBlank() &&
-                        installer.config.displaySdk,
+                    primaryEntity.description.isNotBlank() &&
+                    config.displaySdk,
                 enter = fadeIn() + expandVertically(),
-                exit = fadeOut() + shrinkVertically()
+                exit = fadeOut() + shrinkVertically(),
             ) {
                 MiuixInstallerTipCard((primaryEntity as AppEntity.ModuleEntity).description)
+            }
+        }
+
+        // Display lab info card if either setting is enabled
+        item {
+            AnimatedVisibility(
+                visible = !isExpanded && (settings.labShowFilePath || settings.labShowInstallInitiator),
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically(),
+            ) {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 8.dp),
+                    colors = miuixSheetCardColors(),
+                ) {
+                    if (settings.labShowFilePath) {
+                        // Safely extract the source path
+                        val path = runCatching {
+                            val rawPath = primaryEntity.data.sourcePath()
+                            // If multiple files are selected (like Splits), show the parent directory
+                            if (selectedEntities.size > 1 && rawPath != null) {
+                                rawPath.substringBeforeLast("/") + " (Multi-part)"
+                            } else {
+                                rawPath
+                            }
+                        }.getOrNull() ?: stringResource(R.string.installer_label_unknown)
+
+                        BasicComponent(
+                            title = stringResource(R.string.lab_show_apk_path_label),
+                            summary = path,
+                            onClick = {
+                                scope.launch {
+                                    val clipData = ClipData.newPlainText("APK Path", path)
+                                    clipboard.setClipEntry(clipData.toClipEntry())
+                                    context.toast(R.string.copied_format, path)
+                                }
+                            },
+                        )
+                    }
+
+                    if (settings.labShowInstallInitiator) {
+                        // Use the runtime field initiatorPackageName from ConfigModel
+                        val initiator = uiState.initiatorAppLabel ?: stringResource(R.string.installer_label_unknown)
+
+                        BasicComponent(
+                            title = stringResource(R.string.lab_show_install_initiator_label),
+                            summary = initiator,
+                            onClick = {
+                                scope.launch {
+                                    val clipData = ClipData.newPlainText("Install Initiator", initiator)
+                                    clipboard.setClipEntry(clipData.toClipEntry())
+                                    context.toast(R.string.copied_format, initiator)
+                                }
+                            },
+                        )
+                    }
+                }
             }
         }
 
@@ -394,157 +661,76 @@ fun InstallPrepareContent(
             currentPackage.installedAppInfo != null
         } ?: false
 
-        val canInstall = canInstallBaseEntity || canInstallModuleEntity || canInstallSplitEntity
+        val canInstall = !installStateResult.isOplusOsdkIncompatible &&
+            (canInstallBaseEntity || canInstallModuleEntity || canInstallSplitEntity)
 
         // Even if we can't install (e.g. because Base is deselected), we might want to expand the menu to fix the selection.
         // We show the button if rawBaseEntity exists (Bundle/APK) and settings allow it.
         val showExpandButton = rawBaseEntity != null && settings.showExtendedMenu
 
-        if (showExpandButton)
-            item {
-                TextButton(
-                    onClick = { isExpanded = !isExpanded },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp),
-                    text = if (isExpanded) stringResource(R.string.collapse) else stringResource(R.string.expand)
-                )
+        item {
+            val interactionSource = remember { MutableInteractionSource() }
+            val isPressed by interactionSource.collectIsPressedAsState()
+            var hasLongPressed by remember { mutableStateOf(false) }
+            val viewConfiguration = LocalViewConfiguration.current
+            val hapticFeedback = LocalHapticFeedback.current
+
+            // Handle the long press delay logic
+            LaunchedEffect(isPressed) {
+                if (isPressed) {
+                    hasLongPressed = false
+                    // Wait for the system's default long press duration
+                    delay(viewConfiguration.longPressTimeoutMillis.milliseconds)
+                    onLongInstall?.let { action ->
+                        hasLongPressed = true
+                        // Perform haptic feedback immediately before the action
+                        hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                        // Trigger the long press action
+                        action()
+                    }
+                }
             }
 
-        item {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
                     .padding(top = 24.dp, bottom = if (isGestureNavigation()) 24.dp else 0.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
             ) {
+                if (showExpandButton) {
+                    TextButton(
+                        onClick = { isExpanded = !isExpanded },
+                        text = if (isExpanded) stringResource(R.string.collapse) else stringResource(R.string.more),
+                        colors = ButtonDefaults.textButtonColors(
+                            color = if (isDynamicColor) MiuixTheme.colorScheme.secondaryContainer else MiuixTheme.colorScheme.secondaryVariant,
+                            textColor = if (isDynamicColor) MiuixTheme.colorScheme.onSecondaryContainer else MiuixTheme.colorScheme.onSecondaryVariant,
+                        ),
+                        modifier = Modifier.weight(1f),
+                    )
+                } else {
+                    TextButton(
+                        onClick = onCancel,
+                        text = stringResource(R.string.cancel),
+                        colors = ButtonDefaults.textButtonColors(
+                            color = if (isDynamicColor) MiuixTheme.colorScheme.secondaryContainer else MiuixTheme.colorScheme.secondaryVariant,
+                            textColor = if (isDynamicColor) MiuixTheme.colorScheme.onSecondaryContainer else MiuixTheme.colorScheme.onSecondaryVariant,
+                        ),
+                        modifier = Modifier.weight(1f),
+                    )
+                }
                 TextButton(
-                    onClick = onCancel,
-                    text = stringResource(R.string.cancel),
-                    modifier = Modifier.weight(1f),
-                )
-                TextButton(
-                    onClick = onInstall,
+                    onClick = {
+                        // Only trigger normal install if long press didn't happen
+                        if (!hasLongPressed) onInstall()
+                        hasLongPressed = false
+                    },
                     enabled = canInstall,
                     text = stringResource(buttonTextId),
                     colors = ButtonDefaults.textButtonColorsPrimary(),
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
-    }
-}
-
-private val InfoRowSpacing = 8.dp
-
-@Composable
-private fun AdaptiveInfoRow(
-    @StringRes labelResId: Int,
-    newValue: String,
-    oldValue: String?,
-    isDowngrade: Boolean = false,
-    isArchived: Boolean
-) {
-    val showComparison = oldValue != null && newValue != oldValue
-    val oldTextContent = if (isArchived) stringResource(R.string.old_version_archived) else oldValue.orEmpty()
-
-    SubcomposeLayout { constraints ->
-        val label = @Composable {
-            Text(
-                text = stringResource(labelResId),
-                style = MiuixTheme.textStyles.body2,
-                fontWeight = FontWeight.SemiBold
-            )
-        }
-
-        val valueContentSingleLine = @Composable {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (showComparison) {
-                    Text(oldTextContent, style = MiuixTheme.textStyles.body2)
-                    Icon(
-                        imageVector = AppIcons.ArrowIndicator,
-                        contentDescription = "to",
-                        modifier = Modifier
-                            .padding(horizontal = 4.dp)
-                            .size(16.dp)
-                    )
-                    Text(newValue, style = MiuixTheme.textStyles.body2)
-                } else {
-                    Text(newValue, style = MiuixTheme.textStyles.body2)
-                }
-            }
-        }
-
-        val labelPlaceable = subcompose("label", label).first().measure(constraints)
-        val valuePlaceable = subcompose("valueContent", valueContentSingleLine).first().measure(constraints)
-
-        val totalWidth = labelPlaceable.width + InfoRowSpacing.roundToPx() + valuePlaceable.width
-        val shouldWrap = totalWidth > constraints.maxWidth
-
-        if (shouldWrap && showComparison) {
-            val oldValueText = @Composable { Text(oldTextContent, style = MiuixTheme.textStyles.body2) }
-            val newValueTextWithArrow = @Composable {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = AppIcons.ArrowIndicator,
-                        contentDescription = "to",
-                        modifier = Modifier
-                            .padding(horizontal = 4.dp)
-                            .size(16.dp)
-                    )
-                    Text(newValue, style = MiuixTheme.textStyles.body2)
-                }
-            }
-
-            val oldTextPlaceable = subcompose("oldTextWrap", oldValueText).first().measure(constraints)
-            val newTextWithArrowPlaceable = subcompose("newTextWrap", newValueTextWithArrow).first().measure(constraints)
-
-            val firstRowHeight = maxOf(labelPlaceable.height, oldTextPlaceable.height)
-            val secondRowHeight = newTextWithArrowPlaceable.height
-            val totalHeight = firstRowHeight + InfoRowSpacing.roundToPx() + secondRowHeight
-
-            layout(constraints.maxWidth, totalHeight) {
-                labelPlaceable.placeRelative(0, Alignment.CenterVertically.align(labelPlaceable.height, firstRowHeight))
-                oldTextPlaceable.placeRelative(
-                    constraints.maxWidth - oldTextPlaceable.width,
-                    Alignment.CenterVertically.align(oldTextPlaceable.height, firstRowHeight)
-                )
-
-                val secondRowYOffset = firstRowHeight + InfoRowSpacing.roundToPx()
-                newTextWithArrowPlaceable.placeRelative(
-                    constraints.maxWidth - newTextWithArrowPlaceable.width,
-                    secondRowYOffset + Alignment.CenterVertically.align(newTextWithArrowPlaceable.height, secondRowHeight)
-                )
-            }
-        } else {
-            val height = maxOf(labelPlaceable.height, valuePlaceable.height)
-            layout(constraints.maxWidth, height) {
-                labelPlaceable.placeRelative(0, Alignment.CenterVertically.align(labelPlaceable.height, height))
-                valuePlaceable.placeRelative(
-                    constraints.maxWidth - valuePlaceable.width,
-                    Alignment.CenterVertically.align(valuePlaceable.height, height)
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun MiuixWarningTextBlock(warnings: List<Pair<String, Color>>) {
-    AnimatedVisibility(visible = warnings.isNotEmpty()) {
-        Column(
-            modifier = Modifier.padding(bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            warnings.forEach { (text, color) ->
-                Text(
-                    text = text,
-                    color = color,
-                    style = MiuixTheme.textStyles.body2,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.weight(1f),
+                    interactionSource = interactionSource,
                 )
             }
         }
@@ -555,12 +741,13 @@ private fun MiuixWarningTextBlock(warnings: List<Pair<String, Color>>) {
 private fun SDKComparison(
     entityToInstall: AppEntity,
     preInstallAppInfo: InstalledAppInfo?,
-    installer: InstallerRepo
+    displaySDK: Boolean,
+    hideIdenticalComparison: Boolean,
 ) {
-    AnimatedVisibility(visible = installer.config.displaySdk) {
+    AnimatedVisibility(visible = displaySDK) {
         Column(
             verticalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth(),
         ) {
             // Target SDK
             entityToInstall.targetSdk?.let { newTargetSdk ->
@@ -569,7 +756,8 @@ private fun SDKComparison(
                     newSdk = newTargetSdk,
                     oldSdk = preInstallAppInfo?.targetSdk?.toString(),
                     isArchived = preInstallAppInfo?.isArchived ?: false,
-                    type = "target"
+                    hideIdenticalComparison = hideIdenticalComparison,
+                    type = "target",
                 )
             }
             // Min SDK
@@ -578,8 +766,10 @@ private fun SDKComparison(
                     labelResId = R.string.installer_package_min_sdk_label,
                     newSdk = newMinSdk,
                     oldSdk = preInstallAppInfo?.minSdk?.toString(),
+                    isUninstalled = preInstallAppInfo?.isUninstalled ?: false,
                     isArchived = preInstallAppInfo?.isArchived ?: false,
-                    type = "min"
+                    hideIdenticalComparison = hideIdenticalComparison,
+                    type = "min",
                 )
             }
         }
@@ -591,23 +781,26 @@ private fun SdkInfoRow(
     @StringRes labelResId: Int,
     newSdk: String,
     oldSdk: String?,
-    isArchived: Boolean,
-    type: String // "min" or "target"
+    isUninstalled: Boolean = false,
+    isArchived: Boolean = false,
+    hideIdenticalComparison: Boolean,
+    type: String, // "min" or "target"
 ) {
     val newSdkInt = newSdk.toIntOrNull()
     val oldSdkInt = oldSdk?.toIntOrNull()
-    val showComparison = oldSdkInt != null && newSdkInt != null && newSdkInt != oldSdkInt
+    val showComparison = oldSdkInt != null && newSdkInt != null &&
+        (!hideIdenticalComparison || newSdkInt != oldSdkInt)
 
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         // Label to the left.
         Text(
             text = stringResource(labelResId),
             style = MiuixTheme.textStyles.body2,
-            fontWeight = FontWeight.SemiBold
+            fontWeight = FontWeight.SemiBold,
         )
 
         // Label to the right.
@@ -617,7 +810,11 @@ private fun SdkInfoRow(
                 // val isIncompatible = type == "min" && newSdkInt > Build.VERSION.SDK_INT
                 // val color = if (isDowngrade || isIncompatible) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
 
-                val oldText = if (isArchived) stringResource(R.string.old_version_archived) else oldSdk
+                val oldText = when {
+                    isUninstalled -> stringResource(R.string.old_version_uninstalled)
+                    isArchived -> stringResource(R.string.old_version_archived)
+                    else -> oldSdk
+                }
 
                 Text(text = oldText, style = MiuixTheme.textStyles.body2)
 
@@ -627,7 +824,7 @@ private fun SdkInfoRow(
                     // tint = color,
                     modifier = Modifier
                         .padding(horizontal = 4.dp)
-                        .size(16.dp)
+                        .size(16.dp),
                 )
 
                 Text(text = newSdk/*, color = color*/, style = MiuixTheme.textStyles.body2)

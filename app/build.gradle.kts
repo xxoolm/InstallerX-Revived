@@ -1,18 +1,19 @@
+import com.mikepenz.aboutlibraries.plugin.DuplicateMode
+import com.mikepenz.aboutlibraries.plugin.DuplicateRule
 import java.util.Properties
 
 plugins {
-    alias(libs.plugins.agp.app)
-    alias(libs.plugins.kotlin)
+    alias(libs.plugins.installerx.application)
     alias(libs.plugins.ksp)
     alias(libs.plugins.room)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.compose.compiler)
     alias(libs.plugins.aboutLibraries)
-    alias(libs.plugins.aboutLibraries.android)
+    alias(libs.plugins.baselineprofile)
 }
 
 android {
-    compileSdk = 36
+    namespace = "com.rosan.installer"
 
     val properties = Properties()
     val keystorePropertiesFile = rootProject.file("keystore.properties")
@@ -30,31 +31,15 @@ android {
     val hasCustomSigning = storeFile != null && storePassword != null && keyAlias != null && keyPassword != null
 
     defaultConfig {
-        // 你如果根据InstallerX的源码进行打包成apk或其他安装包格式
-        // 请换一个applicationId，不要和官方的任何发布版本产生冲突。
         // If you use InstallerX source code, package it into apk or other installation package format
         // Please change the applicationId to one that does not conflict with any official release.
-        applicationId = "com.rosan.installer.x.revived"
-        namespace = "com.rosan.installer"
-        minSdk = 26
-        targetSdk = 36
-        // Version control
-        // Github Actions will automatically use versionName A.B.C+1 when building preview releases
-        // update versionCode and versionName before manually trigger a stable release
-        versionCode = 43
-        versionName = "2.3.0"
+        applicationId = project.findProperty("APP_ID") as String? ?: "com.rosan.installer.x.revived"
+
+        // Version control retrieved from git, with a build-plugin fallback when git is unavailable.
+        versionCode = project.getGitCommitCount()
+        versionName = project.getBaseVersionName()
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        vectorDrawables {
-            useSupportLibrary = true
-        }
-
-        javaCompileOptions {
-            annotationProcessorOptions {
-                compilerArgumentProviders(
-                )
-            }
-        }
     }
 
     signingConfigs {
@@ -74,91 +59,69 @@ android {
 
     buildTypes {
         getByName("debug") {
-            signingConfig =
-                if (hasCustomSigning) {
-                    println("Applying 'releaseCustom' signing to debug build.")
-                    signingConfigs.getByName("releaseCustom")
-                } else {
-                    println("No custom signing info. Debug build will use the default debug keystore.")
-                    signingConfigs.getByName("debug")
-                }
-            isMinifyEnabled = false
-            proguardFiles(
-                getDefaultProguardFile("proguard-android-optimize.txt"),
-                "proguard-rules.pro"
-            )
+            signingConfig = if (hasCustomSigning) {
+                println("Applying custom signing to debug build.")
+                signingConfigs.getByName("releaseCustom")
+            } else {
+                println("No custom signing info. Debug build will use the default debug keystore.")
+                signingConfigs.getByName("debug")
+            }
+            optimization.enable = false
+        }
+        getByName("release") {
+            signingConfig = if (hasCustomSigning) {
+                println("Applying custom signing to release build.")
+                signingConfigs.getByName("releaseCustom")
+            } else {
+                println("No custom signing info. Release build will use the default debug keystore.")
+                signingConfigs.getByName("debug")
+            }
+            vcsInfo.include = false
+            optimization.enable = true
+        }
+        create("nonMinifiedRelease") {
+            signingConfig = if (hasCustomSigning) {
+                signingConfigs.getByName("releaseCustom")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
 
-        getByName("release") {
-            signingConfig =
-                if (hasCustomSigning) {
-                    println("Applying 'releaseCustom' signing to release build.")
-                    signingConfigs.getByName("releaseCustom")
-                } else {
-                    println("No custom signing info. Debug build will use the default debug keystore.")
-                    signingConfigs.getByName("debug")
-                }
-            isShrinkResources = true
-            isMinifyEnabled = true
-            proguardFiles(
-                getDefaultProguardFile("proguard-android-optimize.txt"),
-                "proguard-rules.pro"
-            )
+        create("benchmarkRelease") {
+            isDebuggable = true
+            signingConfig = if (hasCustomSigning) {
+                signingConfigs.getByName("releaseCustom")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
     }
 
-    flavorDimensions.addAll(listOf("connectivity", "level"))
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
+    }
+
+    flavorDimensions.add("level")
 
     productFlavors {
-        create("online") {
-            dimension = "connectivity"
-            // Set the build config field for this flavor.
-            buildConfigField("boolean", "INTERNET_ACCESS_ENABLED", "true")
-            isDefault = true
-        }
-
-        create("offline") {
-            dimension = "connectivity"
-            // Set the build config field for this flavor.
-            buildConfigField("boolean", "INTERNET_ACCESS_ENABLED", "false")
-        }
-
         create("Unstable") {
             dimension = "level"
             isDefault = true
+            versionNameSuffix = ".${project.getGitHash()}"
+            buildConfigField("int", "BUILD_LEVEL", "0")
         }
 
         create("Preview") {
             dimension = "level"
+            versionNameSuffix = ".${project.getGitHash()}"
+            buildConfigField("int", "BUILD_LEVEL", "1")
         }
 
         create("Stable") {
             dimension = "level"
+            buildConfigField("int", "BUILD_LEVEL", "2")
         }
-    }
-
-    applicationVariants.all {
-        val variant = this
-
-        val levelFlavor = variant.productFlavors.find { it.dimension == "level" }
-
-
-        val level = when (levelFlavor?.name) {
-            "Unstable" -> 0
-            "Preview" -> 1
-            "Stable" -> 2
-            else -> 0
-        }.toString()
-        buildConfigField("int", "BUILD_LEVEL", level)
-    }
-
-    compileOptions {
-        targetCompatibility = JavaVersion.VERSION_21
-        sourceCompatibility = JavaVersion.VERSION_21
-    }
-
-    kotlin {
-        jvmToolchain(21)
     }
 
     buildFeatures {
@@ -167,45 +130,102 @@ android {
         aidl = true
     }
 
-    /*    composeOptions {
-            //kotlinCompilerExtensionVersion = libs.versions.compose.compiler.get()
-        }*/
-
     packaging {
-        resources {
-            excludes.add("/META-INF/{AL2.0,LGPL2.1}")
+        jniLibs {
+            // Module-specific exclusions
+            excludes += setOf(
+                "lib/*/libandroidx.graphics.path.so",
+                "lib/*/libdatastore_shared_counter.so",
+            )
         }
     }
+
+    androidResources {
+        generateLocaleConfig = true
+    }
 }
+
+/*configurations.all {
+    exclude(group = "androidx.navigationevent", module = "navigationevent-compose")
+}*/
 
 aboutLibraries {
     library {
         // Enable the duplication mode, allows to merge, or link dependencies which relate
-        duplicationMode = com.mikepenz.aboutlibraries.plugin.DuplicateMode.MERGE
+        duplicationMode = DuplicateMode.MERGE
         // Configure the duplication rule, to match "duplicates" with
-        duplicationRule = com.mikepenz.aboutlibraries.plugin.DuplicateRule.SIMPLE
+        duplicationRule = DuplicateRule.SIMPLE
     }
 }
 
-room {
+// Use the apksig implementation bundled with the lowest installed Build Tools version that
+// supports the signature schemes handled by the app. Newer Build Tools retain this support.
+private val minApksignerBuildTools = "37.0.0"
+
+private fun buildToolsVersionParts(version: String): List<Int> = version
+    .substringBefore('-')
+    .split('.')
+    .map { it.toIntOrNull() ?: 0 }
+    .let { parts -> parts + List((3 - parts.size).coerceAtLeast(0)) { 0 } }
+
+private fun compareBuildToolsVersions(left: String, right: String): Int = buildToolsVersionParts(left).zip(buildToolsVersionParts(right))
+    .firstOrNull { (leftPart, rightPart) -> leftPart != rightPart }
+    ?.let { (leftPart, rightPart) -> leftPart.compareTo(rightPart) }
+    ?: 0
+
+private fun selectApksignerJar(sdkDirectory: File): File {
+    val buildToolsDirectory = sdkDirectory.resolve("build-tools")
+    val selectedDirectory = buildToolsDirectory
+        .listFiles()
+        .orEmpty()
+        .asSequence()
+        .filter { it.isDirectory }
+        .filter { it.resolve("lib/apksigner.jar").isFile }
+        .filter { compareBuildToolsVersions(it.name, minApksignerBuildTools) >= 0 }
+        .minWithOrNull { left, right -> compareBuildToolsVersions(left.name, right.name) }
+        ?: error(
+            "Build Tools >= $minApksignerBuildTools with lib/apksigner.jar are required",
+        )
+    return selectedDirectory.resolve("lib/apksigner.jar")
+}
+
+val apksignerJar = androidComponents.sdkComponents.sdkDirectory.map { sdkDirectory ->
+    selectApksignerJar(sdkDirectory.asFile)
+}
+
+room3 {
     // Specify the schema directory
     schemaDirectory("$projectDir/schemas")
 }
 
 dependencies {
-    compileOnly(project(":hidden-api"))
+    testImplementation(libs.kotlin.test.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
 
+    implementation(libs.commons.compress)
+    implementation(libs.xz)
+    implementation(libs.androidx.profileinstaller)
+    implementation(files(apksignerJar))
+    "baselineProfile"(project(":baselineprofile"))
+    compileOnly(project(":hidden-api"))
     implementation(libs.androidx.core)
+    implementation(libs.androidx.biometric)
     implementation(libs.androidx.lifecycle)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.datastore.preferences)
-    implementation(libs.androix.splashscreen)
+    implementation(libs.androidx.splashscreen)
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.compose.ui)
     implementation(libs.compose.ui.graphics)
     implementation(libs.compose.ui.tooling.preview)
     implementation(libs.compose.material3)
-    implementation(libs.compose.navigation)
+    implementation(libs.androidx.lifecycle.viewmodel.navigation3)
+
+    // implementation(libs.androidx.navigation3.runtime)
+    /*    implementation(libs.androidx.navigationevent) {
+            exclude(group = "androidx.navigation", module = "navigationevent-compose")
+        }*/
+
     implementation(libs.compose.materialIcons)
     // Preview support only for debug builds
     debugImplementation(libs.compose.ui.tooling)
@@ -213,21 +233,16 @@ dependencies {
 
     implementation(libs.room.runtime)
     ksp(libs.room.compiler)
-    implementation(libs.room.ktx)
-    // implementation(libs.work.runtime.ktx)
 
     implementation(libs.ktx.serializationJson)
-    implementation(libs.kotlin.reflect)
 
-    implementation(libs.lsposed.hiddenapibypass)
+    implementation(libs.hiddenapibypass)
 
     implementation(platform(libs.koin.bom))
     implementation(libs.koin.core)
     implementation(libs.koin.android)
     implementation(libs.koin.compose)
     implementation(libs.koin.compose.viewmodel)
-
-    implementation(libs.accompanist.drawablepainter)
 
     implementation(libs.rikka.shizuku.api)
     implementation(libs.rikka.shizuku.provider)
@@ -236,7 +251,7 @@ dependencies {
 
     implementation(libs.iamr0s.dhizuku.api)
 
-    implementation(libs.iamr0s.androidAppProcess)
+    implementation(project(":app-process"))
 
     // aboutlibraries
     implementation(libs.aboutlibraries.core)
@@ -246,18 +261,25 @@ dependencies {
     implementation(libs.timber)
 
     // miuix
-    implementation(libs.miuix)
-    implementation(libs.capsule)
-    // haze
-    implementation(libs.haze)
-    implementation(libs.haze.materials)
+    implementation(libs.miuix.core)
+    implementation(libs.miuix.ui)
+    implementation(libs.miuix.material)
+    implementation(libs.miuix.blur)
+    implementation(libs.miuix.glass)
+    implementation(libs.miuix.glass.icons)
+    implementation(libs.miuix.preference)
+    implementation(libs.miuix.icons)
+    implementation(libs.miuix.navigation)
 
-    // m3color
-    implementation(libs.m3color)
     // okhttp
+    implementation(platform(libs.okhttp.bom))
     implementation(libs.okhttp)
 
     // monetcompat
     implementation(libs.monetcompat)
     implementation(libs.androidx.palette)
+
+    implementation(libs.focus.api)
+
+    implementation(libs.materialKolor)
 }

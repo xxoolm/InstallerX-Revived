@@ -1,286 +1,502 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2025-2026 InstallerX Revived contributors
+@file:OptIn(ExperimentalMaterial3Api::class)
+
 package com.rosan.installer.ui.page.main.settings.preferred
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.WindowInsets
+import android.annotation.SuppressLint
+import android.content.Context
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.plus
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material3.ContainedLoadingIndicator
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
-import androidx.navigation.NavController
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.rosan.installer.R
-import com.rosan.installer.build.RsConfig
-import com.rosan.installer.build.model.entity.Level
-import com.rosan.installer.data.settings.model.room.entity.ConfigEntity
+import com.rosan.installer.core.device.model.Level
+import com.rosan.installer.core.env.AppConfig
+import com.rosan.installer.domain.settings.model.backup.BackupRestorePreview
+import com.rosan.installer.domain.settings.model.backup.BackupValidationIssue
+import com.rosan.installer.domain.settings.model.config.Authorizer
 import com.rosan.installer.ui.icons.AppIcons
-import com.rosan.installer.ui.page.main.settings.SettingsScreen
+import com.rosan.installer.ui.navigation.LocalNavigator
+import com.rosan.installer.ui.navigation.Route
 import com.rosan.installer.ui.page.main.widget.dialog.ErrorDisplayDialog
-import com.rosan.installer.ui.page.main.widget.setting.AutoLockInstaller
-import com.rosan.installer.ui.page.main.widget.setting.BottomSheetContent
-import com.rosan.installer.ui.page.main.widget.setting.ClearCache
-import com.rosan.installer.ui.page.main.widget.setting.DefaultInstaller
-import com.rosan.installer.ui.page.main.widget.setting.DisableAdbVerify
-import com.rosan.installer.ui.page.main.widget.setting.IgnoreBatteryOptimizationSetting
-import com.rosan.installer.ui.page.main.widget.setting.LabelWidget
-import com.rosan.installer.ui.page.main.widget.setting.SettingsAboutItemWidget
-import com.rosan.installer.ui.page.main.widget.setting.SettingsNavigationItemWidget
+import com.rosan.installer.ui.page.main.widget.dialog.HideLauncherIconWarningDialog
+import com.rosan.installer.ui.page.main.widget.setting.BaseWidget
+import com.rosan.installer.ui.page.main.widget.setting.NavigationItemWidget
+import com.rosan.installer.ui.page.main.widget.setting.SegmentedColumn
+import com.rosan.installer.ui.page.main.widget.setting.SwitchWidget
+import com.rosan.installer.ui.page.main.widget.snackbar.SwipeableSnackbarHost
+import com.rosan.installer.ui.page.main.widget.util.OnLifecycleEvent
+import com.rosan.installer.ui.theme.getMaterial3AppBarColor
+import com.rosan.installer.ui.theme.installerMaterial3BlurEffect
+import com.rosan.installer.ui.theme.rememberMaterial3BlurBackdrop
+import com.rosan.installer.ui.util.readBackupText
+import com.rosan.installer.ui.util.writeBackupText
+import kotlinx.coroutines.launch
 import org.koin.androidx.compose.koinViewModel
+import top.yukonga.miuix.kmp.blur.layerBackdrop
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@SuppressLint("LocalContextGetResourceValueCall")
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun PreferredPage(
-    navController: NavController,
-    windowInsets: WindowInsets,
-    viewModel: PreferredViewModel = koinViewModel()
+    useBlur: Boolean,
+    viewModel: PreferredViewModel = koinViewModel(),
+    title: String,
+    outerPadding: PaddingValues = PaddingValues(0.dp),
 ) {
+    val navigator = LocalNavigator.current
     val context = LocalContext.current
-    val state = viewModel.state
-    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
-    val lifecycleOwner = LocalLifecycleOwner.current
+    val uiState by viewModel.state.collectAsStateWithLifecycle()
+    val topAppBarState = rememberTopAppBarState()
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(topAppBarState)
 
-    LaunchedEffect(lifecycleOwner) {
-        // repeatOnLifecycle will ensure that the action is dispatched only when the lifecycle is in RESUMED state
-        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            // Dispatch the action to refresh the ignore battery optimization status
-            // This will be called when the lifecycle is resumed, ensuring the status is up-to-date
-            viewModel.dispatch(PreferredViewAction.RefreshIgnoreBatteryOptimizationStatus)
-        }
+    OnLifecycleEvent(Lifecycle.Event.ON_RESUME) {
+        viewModel.dispatch(PreferredViewAction.RefreshIgnoreBatteryOptimizationStatus)
     }
 
-    val revLevel = when (RsConfig.LEVEL) {
+    val revLevel = when (AppConfig.LEVEL) {
         Level.STABLE -> stringResource(id = R.string.stable)
         Level.PREVIEW -> stringResource(id = R.string.preview)
         Level.UNSTABLE -> stringResource(id = R.string.unstable)
     }
 
     val snackBarHostState = remember { SnackbarHostState() }
-    var errorDialogInfo by remember { mutableStateOf<PreferredViewEvent.ShowDefaultInstallerErrorDetail?>(null) }
-    var showBottomSheet by remember { mutableStateOf(false) }
+    var errorDialogInfo by remember {
+        mutableStateOf<PreferredViewEvent.ShowDefaultInstallerErrorDetail?>(null)
+    }
+    var pendingExportContent by remember { mutableStateOf<String?>(null) }
+    var pendingRestorePreview by remember { mutableStateOf<BackupRestorePreview?>(null) }
+    var showRestoreConfirmDialog by remember { mutableStateOf(false) }
+    var showHideLauncherIconDialog by remember { mutableStateOf(false) }
+    var backupValidationErrorText by remember { mutableStateOf<String?>(null) }
+
+    val detailLabel = stringResource(id = R.string.details)
+    val coroutineScope = rememberCoroutineScope()
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        val content = pendingExportContent ?: return@rememberLauncherForActivityResult
+        if (uri == null) {
+            pendingExportContent = null
+            return@rememberLauncherForActivityResult
+        }
+        coroutineScope.launch {
+            runCatching {
+                context.writeBackupText(uri, content)
+            }.onSuccess {
+                snackBarHostState.showSnackbar(context.getString(R.string.backup_settings_export_success))
+            }.onFailure {
+                snackBarHostState.showSnackbar(context.getString(R.string.backup_settings_file_write_failed))
+            }
+            pendingExportContent = null
+        }
+    }
+
+    val restoreLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        coroutineScope.launch {
+            runCatching {
+                context.readBackupText(uri)
+            }.onSuccess { content ->
+                viewModel.dispatch(PreferredViewAction.PrepareRestoreBackup(content))
+            }.onFailure {
+                snackBarHostState.showSnackbar(context.getString(R.string.backup_settings_file_read_failed))
+            }
+        }
+    }
 
     LaunchedEffect(Unit) {
         viewModel.uiEvents.collect { event ->
-            snackBarHostState.currentSnackbarData?.dismiss() // Dismiss any existing snackbar
+            snackBarHostState.currentSnackbarData?.dismiss()
             when (event) {
                 is PreferredViewEvent.ShowDefaultInstallerResult -> {
-                    snackBarHostState.showSnackbar(event.message)
+                    snackBarHostState.showSnackbar(context.getString(event.messageResId))
                 }
 
                 is PreferredViewEvent.ShowDefaultInstallerErrorDetail -> {
                     val snackbarResult = snackBarHostState.showSnackbar(
-                        message = event.title,
-                        actionLabel = context.getString(R.string.details),
-                        duration = SnackbarDuration.Short
+                        message = context.getString(event.titleResId),
+                        actionLabel = detailLabel,
+                        duration = SnackbarDuration.Short,
                     )
                     if (snackbarResult == SnackbarResult.ActionPerformed) {
                         errorDialogInfo = event
                     }
                 }
 
-                else -> null
+                is PreferredViewEvent.LaunchBackupExport -> {
+                    pendingExportContent = event.content
+                    exportLauncher.launch(event.fileName)
+                }
+
+                is PreferredViewEvent.ShowBackupMessage -> {
+                    snackBarHostState.showSnackbar(context.getString(event.messageResId))
+                }
+
+                is PreferredViewEvent.ShowBackupError -> {
+                    snackBarHostState.showSnackbar(context.getString(event.titleResId))
+                }
+
+                is PreferredViewEvent.ShowBackupRestorePreview -> {
+                    pendingRestorePreview = event.preview
+                    showRestoreConfirmDialog = true
+                }
+
+                is PreferredViewEvent.ShowBackupValidationError -> {
+                    backupValidationErrorText = event.issues.formatBackupValidationIssues(context)
+                }
             }
         }
     }
+
+    val backdrop = rememberMaterial3BlurBackdrop(useBlur)
 
     Scaffold(
         modifier = Modifier
             .nestedScroll(scrollBehavior.nestedScrollConnection)
             .fillMaxSize(),
-        contentWindowInsets = windowInsets,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
         topBar = {
-            TopAppBar(
+            LargeFlexibleTopAppBar(
+                modifier = Modifier.installerMaterial3BlurEffect(backdrop),
+                title = {
+                    Text(
+                        text = title,
+                        modifier = Modifier.padding(start = 12.dp),
+                    )
+                },
                 scrollBehavior = scrollBehavior,
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    containerColor = backdrop.getMaterial3AppBarColor(),
                     titleContentColor = MaterialTheme.colorScheme.onBackground,
+                    scrolledContainerColor = backdrop.getMaterial3AppBarColor(),
                 ),
-                title = {
-                    Text(text = stringResource(id = R.string.preferred))
-                }
             )
         },
-        snackbarHost = { SnackbarHost(hostState = snackBarHostState) },
+        snackbarHost = {
+            SwipeableSnackbarHost(
+                modifier = Modifier.padding(bottom = outerPadding.calculateBottomPadding()),
+                hostState = snackBarHostState,
+            )
+        },
     ) { paddingValues ->
-        when (state.progress) {
-            is PreferredViewState.Progress.Loading -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(paddingValues),
-                    contentAlignment = Alignment.Center
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(backdrop?.let { Modifier.layerBackdrop(it) } ?: Modifier),
+            contentPadding = paddingValues + outerPadding,
+        ) {
+            // --- Global Settings Group ---
+            item {
+                SegmentedColumn(
+                    title = stringResource(R.string.personalization),
                 ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
-                    ) {
-                        ContainedLoadingIndicator(
-                            indicatorColor = MaterialTheme.colorScheme.primary,
-                            containerColor = MaterialTheme.colorScheme.surfaceContainer
+                    item {
+                        NavigationItemWidget(
+                            icon = AppIcons.Theme,
+                            title = stringResource(R.string.theme_settings),
+                            description = stringResource(R.string.theme_settings_desc),
+                            onClick = {
+                                navigator.push(Route.Theme)
+                            },
                         )
-                        Text(
-                            text = stringResource(id = R.string.loading),
-                            style = MaterialTheme.typography.titleLarge
+                    }
+                    item {
+                        NavigationItemWidget(
+                            icon = AppIcons.InstallMode,
+                            title = stringResource(R.string.installer_settings),
+                            description = stringResource(R.string.installer_settings_desc),
+                            onClick = {
+                                navigator.push(Route.InstallerGlobal)
+                            },
+                        )
+                    }
+                    item {
+                        NavigationItemWidget(
+                            icon = AppIcons.Delete,
+                            title = stringResource(R.string.uninstaller_settings),
+                            description = stringResource(R.string.uninstaller_settings_desc),
+                            onClick = {
+                                navigator.push(Route.UninstallerGlobal)
+                            },
                         )
                     }
                 }
             }
 
-            is PreferredViewState.Progress.Loaded -> {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(paddingValues)
+            // --- Basic Settings Group ---
+            item {
+                SegmentedColumn(
+                    title = stringResource(R.string.basic),
                 ) {
-                    item { LabelWidget(stringResource(R.string.global)) }
                     item {
-                        SettingsNavigationItemWidget(
-                            icon = AppIcons.Theme,
-                            title = stringResource(R.string.theme_settings),
-                            description = stringResource(R.string.theme_settings_desc),
-                            onClick = {
-                                // Navigate using NavController instead of changing state
-                                navController.navigate(SettingsScreen.Theme.route)
-                            }
+                        SwitchWidget(
+                            icon = AppIcons.Network,
+                            title = stringResource(R.string.network_settings),
+                            description = stringResource(
+                                if (uiState.allowInternetAccess) {
+                                    R.string.network_settings_internet_access_enabled_desc
+                                } else {
+                                    R.string.network_settings_internet_access_disabled_desc
+                                },
+                            ),
+                            checked = uiState.allowInternetAccess,
+                            onClick = { navigator.push(Route.Network) },
+                            trailingDivider = true,
+                            onCheckedChange = {
+                                viewModel.dispatch(PreferredViewAction.ChangeInternetAccess(it))
+                            },
                         )
                     }
                     item {
-                        SettingsNavigationItemWidget(
-                            icon = AppIcons.InstallMode,
-                            title = stringResource(R.string.installer_settings),
-                            description = stringResource(R.string.installer_settings_desc),
-                            onClick = {
-                                // Navigate using NavController
-                                navController.navigate(SettingsScreen.InstallerGlobal.route)
-                            }
-                        )
-                    }
-                    item { LabelWidget(stringResource(R.string.basic)) }
-                    item {
-                        DisableAdbVerify(
-                            checked = !state.adbVerifyEnabled,
-                            isError = state.authorizer == ConfigEntity.Authorizer.Dhizuku,
-                            enabled = state.authorizer != ConfigEntity.Authorizer.Dhizuku,
-                            isM3E = false,
-                            onCheckedChange = { isDisabled ->
-                                viewModel.dispatch(
-                                    PreferredViewAction.SetAdbVerifyEnabledState(!isDisabled)
-                                )
-                            }
-                        )
+                        val isError = uiState.authorizer == Authorizer.Dhizuku
+                        SwitchWidget(
+                            icon = AppIcons.DisableAdbVerify,
+                            title = stringResource(R.string.disable_adb_install_verify),
+                            description = if (!isError) {
+                                stringResource(R.string.disable_adb_install_verify_desc)
+                            } else {
+                                stringResource(R.string.disable_adb_install_verify_not_support_dhizuku_desc)
+                            },
+                            checked = !uiState.adbVerifyEnabled,
+                            isError = isError,
+                            enabled = uiState.authorizer != Authorizer.Dhizuku &&
+                                uiState.authorizer != Authorizer.None,
+                        ) { viewModel.dispatch(PreferredViewAction.SetAdbVerifyEnabledState(!it)) }
                     }
                     item {
-                        IgnoreBatteryOptimizationSetting(
-                            checked = state.isIgnoringBatteryOptimizations,
-                            enabled = !state.isIgnoringBatteryOptimizations,
-                            isM3E = false,
+                        val enabled = !uiState.isIgnoringBatteryOptimizations
+                        SwitchWidget(
+                            icon = AppIcons.BatteryOptimization,
+                            title = stringResource(R.string.ignore_battery_optimizations),
+                            description = if (enabled) {
+                                stringResource(R.string.ignore_battery_optimizations_desc)
+                            } else {
+                                stringResource(R.string.ignore_battery_optimizations_desc_disabled)
+                            },
+                            checked = uiState.isIgnoringBatteryOptimizations,
+                            enabled = enabled,
                         ) { viewModel.dispatch(PreferredViewAction.RequestIgnoreBatteryOptimization) }
                     }
                     item {
-                        AutoLockInstaller(
-                            checked = state.autoLockInstaller,
-                            enabled = state.authorizer != ConfigEntity.Authorizer.None,
-                            isM3E = false
-                        ) { viewModel.dispatch(PreferredViewAction.ChangeAutoLockInstaller(!state.autoLockInstaller)) }
+                        SwitchWidget(
+                            icon = AppIcons.Launcher,
+                            title = stringResource(R.string.theme_settings_hide_launcher_icon),
+                            description = stringResource(R.string.theme_settings_hide_launcher_icon_desc),
+                            checked = !uiState.showLauncherIcon,
+                            onCheckedChange = { newCheckedState ->
+                                if (newCheckedState) {
+                                    showHideLauncherIconDialog = true
+                                } else {
+                                    viewModel.dispatch(PreferredViewAction.ChangeShowLauncherIcon(true))
+                                }
+                            },
+                        )
                     }
-                    item { DefaultInstaller(true) { viewModel.dispatch(PreferredViewAction.SetDefaultInstaller(true)) } }
-                    item { DefaultInstaller(false) { viewModel.dispatch(PreferredViewAction.SetDefaultInstaller(false)) } }
-                    item { ClearCache() }
-                    // pkg { LabelWidget(label = stringResource(id = R.string.more)) }
-                    // pkg { UserTerms() }
-                    // pkg { PrivacyPolicy() }
-                    item { LabelWidget(stringResource(R.string.other)) }
+                }
+            }
+            item {
+                SegmentedColumn(
+                    title = stringResource(R.string.backup_settings),
+                ) {
                     item {
-                        SettingsAboutItemWidget(
-                            imageVector = AppIcons.Lab,
-                            headlineContentText = stringResource(R.string.lab),
-                            supportingContentText = stringResource(R.string.lab_desc),
-                            onClick = { navController.navigate(SettingsScreen.Lab.route) }
+                        BaseWidget(
+                            icon = AppIcons.Save,
+                            title = stringResource(R.string.backup_settings_export),
+                            description = stringResource(R.string.backup_settings_export_desc),
+                            enabled = !uiState.backupBusy,
+                            onClick = { viewModel.dispatch(PreferredViewAction.RequestExportBackup) },
                         )
                     }
                     item {
-                        SettingsAboutItemWidget(
-                            imageVector = AppIcons.Info,
-                            headlineContentText = stringResource(R.string.about_detail),
-                            supportingContentText = "$revLevel ${RsConfig.VERSION_NAME}",
-                            onClick = { navController.navigate(SettingsScreen.About.route) }
+                        BaseWidget(
+                            icon = AppIcons.Download,
+                            title = stringResource(R.string.backup_settings_restore),
+                            description = stringResource(R.string.backup_settings_restore_desc),
+                            enabled = !uiState.backupBusy,
+                            onClick = {
+                                restoreLauncher.launch(
+                                    arrayOf(
+                                        "application/json",
+                                        "text/json",
+                                        "*/*",
+                                    ),
+                                )
+                            },
+                        )
+                    }
+                }
+            }
+            // --- Other Settings Group ---
+            item {
+                SegmentedColumn(
+                    title = stringResource(R.string.other),
+                ) {
+                    item {
+                        BaseWidget(
+                            icon = AppIcons.Lab,
+                            title = stringResource(R.string.lab),
+                            description = stringResource(R.string.lab_desc),
+                            onClick = { navigator.push(Route.Lab) },
                         )
                     }
                     item {
-                        val updateSummary =
-                            if (state.hasUpdate) stringResource(R.string.update_available, state.remoteVersion)
-                            else stringResource(R.string.get_update_detail)
-                        SettingsAboutItemWidget(
-                            imageVector = AppIcons.Update,
-                            headlineContentText = stringResource(R.string.get_update),
-                            supportingContentText = updateSummary,
-                            supportingContentColor = if (state.hasUpdate) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            onClick = { showBottomSheet = true }
+                        BaseWidget(
+                            icon = AppIcons.Info,
+                            title = stringResource(R.string.about_detail),
+                            description = if (uiState.hasUpdate) {
+                                stringResource(
+                                    R.string.update_available,
+                                    uiState.remoteVersion,
+                                )
+                            } else {
+                                "$revLevel ${AppConfig.VERSION_NAME}"
+                            },
+                            descriptionColor = if (uiState.hasUpdate) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            onClick = { navigator.push(Route.About) },
                         )
                     }
-                    // Temporarily Disable This
-                    /*                    pkg {
-                                            SettingsAboutItemWidget(
-                                                imageVector = ImageVector.vectorResource(R.drawable.ic_telegram),
-                                                headlineContentText = stringResource(R.string.telegram_group),
-                                                supportingContentText = stringResource(R.string.telegram_group_desc),
-                                                onClick = {
-                                                    openUrl(context, "https://t.me/installerx_revived")
-                                                }
-                                            )
-                                        }*/
                 }
             }
         }
     }
+
     errorDialogInfo?.let { dialogInfo ->
         ErrorDisplayDialog(
             exception = dialogInfo.exception,
             onDismissRequest = { errorDialogInfo = null },
             onRetry = {
-                errorDialogInfo = null // Dismiss dialog
-                viewModel.dispatch(dialogInfo.retryAction) // Dispatch the retry action
+                errorDialogInfo = null
+                viewModel.dispatch(dialogInfo.retryAction)
             },
-            title = dialogInfo.title
+            title = stringResource(dialogInfo.titleResId),
         )
     }
-    if (showBottomSheet)
-        ModalBottomSheet(onDismissRequest = { showBottomSheet = false }) {
-            BottomSheetContent(
-                title = stringResource(R.string.get_update),
-                hasUpdate = state.hasUpdate,
-                canDirectUpdate = state.authorizer != ConfigEntity.Authorizer.None,
-                onDirectUpdateClick = {
-                    showBottomSheet = false
-                    viewModel.dispatch(PreferredViewAction.Update)
+
+    if (showRestoreConfirmDialog) {
+        val preview = pendingRestorePreview
+        AlertDialog(
+            onDismissRequest = {
+                showRestoreConfirmDialog = false
+                pendingRestorePreview = null
+            },
+            title = { Text(stringResource(R.string.backup_settings_restore_confirm_title)) },
+            text = {
+                Text(
+                    preview?.formatBackupRestorePreview(context)
+                        ?: stringResource(R.string.backup_settings_restore_confirm_desc),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.dispatch(PreferredViewAction.ConfirmRestoreBackup)
+                        pendingRestorePreview = null
+                        showRestoreConfirmDialog = false
+                    },
+                ) {
+                    Text(stringResource(R.string.confirm))
                 }
-            )
-        }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showRestoreConfirmDialog = false
+                        pendingRestorePreview = null
+                    },
+                ) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+        )
+    }
+
+    backupValidationErrorText?.let { errorText ->
+        AlertDialog(
+            onDismissRequest = { backupValidationErrorText = null },
+            title = { Text(stringResource(R.string.backup_settings_validation_failed_title)) },
+            text = { Text(errorText) },
+            confirmButton = {
+                TextButton(onClick = { backupValidationErrorText = null }) {
+                    Text(stringResource(R.string.confirm))
+                }
+            },
+        )
+    }
+
+    HideLauncherIconWarningDialog(
+        show = showHideLauncherIconDialog,
+        onDismiss = { showHideLauncherIconDialog = false },
+        onConfirm = {
+            showHideLauncherIconDialog = false
+            viewModel.dispatch(PreferredViewAction.ChangeShowLauncherIcon(false))
+        },
+    )
+}
+
+private fun BackupRestorePreview.formatBackupRestorePreview(context: Context): String = buildString {
+    append(
+        context.getString(
+            R.string.backup_settings_restore_preview_desc,
+            profileCount,
+            scopeCount,
+            settingCount,
+            historyCount,
+        ),
+    )
+    if (ignoredSettingCount > 0) {
+        append("\n")
+        append(
+            context.getString(
+                R.string.backup_settings_restore_ignored_settings,
+                ignoredSettingCount,
+            ),
+        )
+    }
+    if (warnings.isNotEmpty()) {
+        append("\n\n")
+        append(context.getString(R.string.backup_settings_restore_warnings_title))
+        append("\n")
+        append(warnings.formatBackupValidationIssues(context))
+    }
+}
+
+private fun List<BackupValidationIssue>.formatBackupValidationIssues(
+    context: Context,
+): String = joinToString(separator = "\n") { issue ->
+    context.getString(issue.messageResId, *issue.args.toTypedArray())
 }
